@@ -112,3 +112,43 @@ FoodOpenState foodOpenState(String? openingHours, DateTime utcNow) {
   }
   return FoodOpenState.closed;
 }
+
+const _koreanWeekdays = <String>['월', '화', '수', '목', '금', '토', '일'];
+
+/// Human-readable schedule; never substitutes an open/closed badge for hours.
+/// Unsupported rules remain visible as published rather than inventing hours.
+String formatFoodOpeningHours(String? openingHours) {
+  final raw = (openingHours ?? '').trim();
+  if (raw.isEmpty) return '';
+  if (raw == '24/7') return '매일 24시간';
+  final prefix = RegExp(
+    r'^((?:Mo|Tu|We|Th|Fr|Sa|Su)(?:[-,](?:Mo|Tu|We|Th|Fr|Sa|Su))*)\s+',
+  );
+  final lines = <String>[];
+  for (final part in raw.split(';')) {
+    final clause = part.trim();
+    final match = prefix.firstMatch(clause);
+    final days = _parseWeekdays(match?.group(1));
+    final value = (match == null ? clause : clause.substring(match.end)).trim();
+    if (days == null) return raw;
+    final String time;
+    if (value == 'off' || value == 'closed') {
+      time = '휴무';
+    } else {
+      final intervals = value.split(',');
+      if (intervals.any((v) => _parseInterval(v) == null)) return raw;
+      time = intervals.map((v) {
+        final parts = v.trim().split('-');
+        final start = parts[0], end = parts[1];
+        return '$start ~ $end';
+      }).join(' / ');
+    }
+    final day = days.length == 7 ? '매일' :
+        match!.group(1)!.split(',').map((block) {
+          final codes = block.split('-');
+          return codes.map((code) => _koreanWeekdays[_weekdayCodes.indexOf(code)]).join('~');
+        }).join(', ');
+    lines.add('$day $time');
+  }
+  return lines.join('\n');
+}

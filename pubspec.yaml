@@ -1,8 +1,8 @@
 name: campingcar_roadmap
 description: 캠핑카족 로드맵 Flutter MVP
 publish_to: 'none'
-version: 1.9.69+163
-# Android TMAP route destination fix
+version: 1.9.70+164
+# Show actual published opening hours in nearby food rows
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

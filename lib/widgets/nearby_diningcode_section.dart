@@ -154,7 +154,8 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
     final statusText = switch (status) {
       FoodOpenState.open => '영업중',
       FoodOpenState.closed => '영업종료',
-      FoodOpenState.unknown => '영업시간 정보 없음',
+      FoodOpenState.unknown => formatFoodOpeningHours(spot.openingHours).isEmpty
+          ? '영업시간 정보 없음' : '영업상태 확인 필요',
     };
     final statusForeground = switch (status) {
       FoodOpenState.open => const Color(0xFF187A37),
@@ -212,12 +213,18 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            description
-                + (spot.address.isEmpty ? '' : '\n' + spot.address)
-                + (spot.comment.isEmpty ? '' : '\n추천 이유: ' + spot.comment)
-                + (status == FoodOpenState.unknown ? '' : '\n등록 영업시간 기준 · 변동 가능'),
-            style: const TextStyle(fontSize: 12, height: 1.4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                description
+                    + (spot.address.isEmpty ? '' : '\n' + spot.address)
+                    + (spot.comment.isEmpty ? '' : '\n추천 이유: ' + spot.comment),
+                style: const TextStyle(fontSize: 12, height: 1.4),
+              ),
+              NearbyFoodHoursText(openingHours: spot.openingHours),
+            ],
           ),
         ),
         trailing: const Icon(Icons.open_in_new, size: 18),
@@ -302,4 +309,32 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
       ),
     ],
   );
+}
+
+/// Displays the published schedule itself, independently of the current
+/// open/closed badge. A closed restaurant must still show its hours.
+class NearbyFoodHoursText extends StatelessWidget {
+  const NearbyFoodHoursText({super.key, required this.openingHours});
+  final String? openingHours;
+
+  @override
+  Widget build(BuildContext context) {
+    final hours = formatFoodOpeningHours(openingHours);
+    if (hours.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('영업시간: $hours',
+              style: const TextStyle(fontSize: 12, height: 1.4,
+                  fontWeight: FontWeight.w700)),
+          Text('등록 영업시간 기준 · 변동 가능',
+              style: TextStyle(fontSize: 10.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
 }

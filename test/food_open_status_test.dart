@@ -44,4 +44,16 @@ void main() {
     expect(foodOpenState('모름', now), FoodOpenState.unknown);
     expect(foodOpenState('Mo-Fr 09:00-??', now), FoodOpenState.unknown);
   });
+
+  test('display daily hours even after closing', () {
+    expect(formatFoodOpeningHours('Mo-Su 08:00-21:00'), '매일 08:00 ~ 21:00');
+    expect(foodOpenState('Mo-Su 08:00-21:00', DateTime.utc(2026,11,29,12,26)), FoodOpenState.closed);
+  });
+  test('display weekly days, breaks, closure, and unknown safely', () {
+    expect(formatFoodOpeningHours('Mo-Fr 11:00-14:00,17:00-22:00; Sa 12:00-18:00; Su off'),
+        '월~금 11:00 ~ 14:00 / 17:00 ~ 22:00\n토 12:00 ~ 18:00\n일 휴무');
+    expect(formatFoodOpeningHours('24/7'), '매일 24시간');
+    expect(formatFoodOpeningHours(null), '');
+    expect(formatFoodOpeningHours('PH off; Mo-Su 10:00-21:00'), 'PH off; Mo-Su 10:00-21:00');
+  });
 }
