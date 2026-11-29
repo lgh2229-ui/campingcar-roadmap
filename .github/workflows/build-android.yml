@@ -2,11 +2,12 @@ name: Build Android AAB (manual)
 # Run Play AAB only after the owner asks for it. APK testing happens first.
 on:
   workflow_dispatch:
-  # When the owner requests an AAB, increment pubspec version to build from main.
+  # Only update this dedicated request file on an explicit owner AAB request.
+  # Normal app version bumps and code pushes must never trigger an AAB.
   push:
     branches: [main]
     paths:
-      - pubspec.yaml
+      - .github/aab-build-request.txt
 
 jobs:
   build:
