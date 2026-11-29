@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import '../utils/tmap_route_link.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -489,10 +491,12 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
     final List<Uri> links;
     switch (provider) {
       case '티맵':
-        links = [
-          Uri.parse('tmap://route?rGoName=$label&rGoX=$lon&rGoY=$lat'),
-          Uri.parse('tmap://route?goalname=$label&goalx=$lon&goaly=$lat'),
-        ];
+        links = tmapRouteLinks(
+          name: p.name.trim().isEmpty ? p.address : p.name,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          android: defaultTargetPlatform == TargetPlatform.android,
+        );
       case '카카오맵':
         // Official Kakao Maps URL always sets destination by supplied coords.
         links = [Uri.parse('https://map.kakao.com/link/to/$label,$lat,$lon')];
