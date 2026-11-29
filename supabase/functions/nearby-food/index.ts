@@ -172,6 +172,79 @@ function hoursKey(s: Spot): string {
   if (s.source === "osm" && s.url.startsWith("https://www.openstreetmap.org/")) return "osm:" + s.url;
   return "local:" + tidy(s.name).slice(0,100) + ":" + tidy(s.address).slice(0,200) + ":" + s.latitude.toFixed(4) + ":" + s.longitude.toFixed(4);
 }
+
+// Public KTO TourAPI restaurant detail lookup. Match both name and location,
+// never attach hours from another restaurant in the same building.
+async function ktoFoodCall(endpoint: string, params: Record<string,string>):Promise<Record<string,unknown>[]> {
+  const key=Deno.env.get("KTO_TOUR_API_KEY")||"";
+  if(!key)return [];
+  let decoded=key;
+  try{decoded=key.includes("%")?decodeURIComponent(key):key;}catch(_){}
+  const u=new URL("https://apis.data.go.kr/B551011/KorService2/"+endpoint);
+  u.search=new URLSearchParams({serviceKey:decoded,MobileOS:"ETC",MobileApp:"CampingcarRoadmap",_type:"json",...params}).toString();
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),5500);
+  try{
+    const res=await fetch(u,{signal:c.signal,headers:{Accept:"application/json"}});
+    if(!res.ok)throw Error("KTO HTTP "+res.status);
+    const data=await res.json();
+    if(String(data.response?.header?.resultCode)!=="0000")throw Error("KTO response error");
+    const items=data.response?.body?.items?.item;
+    return Array.isArray(items)?items:items&&typeof items==="object"?[items]:[];
+  }finally{clearTimeout(timer);}
+}
+// Parse simple public schedules conservatively. Unspecified weekly closures
+// or complicated seasonal hours are not silently interpreted as daily hours.
+function ktoWeeklyHours(raw:unknown,closed:unknown):string|null{
+  const h=String(raw??"").replace(/<[^>]*>/g," ").trim();
+  const rest=String(closed??"").replace(/<[^>]*>/g," ").trim();
+  if(!h||!rest)return null;
+  const m=h.match(/^(?:매일\s*)?([01]?\d|2[0-3]):([0-5]\d)\s*[~～–—-]\s*([01]?\d|2[0-4]):([0-5]\d)(?:\s*\(\s*(?:라스트\s*오더|주문\s*마감|마지막\s*주문)\s*[:：]?\s*\d{1,2}:\d{2}\s*\))?$/);
+  if(!m||(Number(m[3])===24&&m[4]!=="00"))return null;
+  const hours=m[1].padStart(2,"0")+":"+m[2]+"-"+m[3].padStart(2,"0")+":"+m[4];
+  if(hours.slice(0,5)===hours.slice(6))return null;
+  if(/^(연중\s*무휴|없음|휴무\s*없음|매일\s*영업)$/.test(rest))return "Mo-Su "+hours;
+  const off=rest.match(/^(?:매주\s*)?([월화수목금토일])요일(?:\s*(?:정기\s*)?휴무)?$/);
+  if(!off)return null;
+  const dayCodes=["Mo","Tu","We","Th","Fr","Sa","Su"];
+  const d="월화수목금토일".indexOf(off[1]);
+  return dayCodes.filter((_,i)=>i!==d).join(",")+" "+hours+"; "+dayCodes[d]+" off";
+}
+async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,spots:Spot[],known:Map<string,HourRow>){
+  const missing=spots.filter(x=>!x.opening_hours&&!known.has(hoursKey(x)));
+  if(!missing.length||!Deno.env.get("KTO_TOUR_API_KEY"))return;
+  // A unique per-place, per-week marker limits public API quota use and
+  // concurrent requests; no paid AI or external text generation.
+  const marker="kto-scan:"+placeId+":"+Math.floor(Date.now()/604800000);
+  const {data:claimed,error}=await db.from("nearby_food_verified_hours").upsert({
+    provider_key:marker,name:"KTO scan",address:"",opening_hours:null,source_url:null,
+    source_label:"KTO lookup quota marker",checked_at:new Date().toISOString(),
+    expires_at:new Date(Date.now()+7*86400000).toISOString()
+  },{onConflict:"provider_key",ignoreDuplicates:true}).select("provider_key");
+  if(error||!claimed?.length)return;
+  // The original place coordinate is not supplied here. Use the actual
+  // nearby restaurant coordinate and a slightly wider candidate search;
+  // the final app list remains within the original 1 km.
+  const rows=await ktoFoodCall("locationBasedList2",{mapX:String(missing[0].longitude),mapY:String(missing[0].latitude),radius:"2000",contentTypeId:"39",numOfRows:"100",pageNo:"1",arrange:"E"});
+  const matches=missing.flatMap(spot=>{
+    const list=rows.filter(r=>tidy(String(r.title??""))===tidy(spot.name)&&
+      distance(spot.latitude,spot.longitude,Number(r.mapy),Number(r.mapx))<100);
+    return list.length===1&&/^\d+$/.test(String(list[0].contentid))?[{spot,id:String(list[0].contentid)}]:[];
+  }).slice(0,8);
+  await Promise.all(matches.map(async({spot,id})=>{
+    try{
+      const d=(await ktoFoodCall("detailIntro2",{contentId:id,contentTypeId:"39"}))[0];
+      const hours=ktoWeeklyHours(d?.opentimefood,d?.restdatefood);
+      if(!hours)return;
+      const now=new Date(),url="https://www.data.go.kr/data/15101578/openapi.do";
+      const row={provider_key:hoursKey(spot),name:spot.name,address:spot.address,opening_hours:hours,source_url:url,source_label:"한국관광공사 TourAPI (콘텐츠 "+id+")",checked_at:now.toISOString(),expires_at:new Date(now.getTime()+30*86400000).toISOString()};
+      const {error}=await db.from("nearby_food_verified_hours").upsert(row,{onConflict:"provider_key",ignoreDuplicates:true});
+      if(error)return;
+      spot.opening_hours=hours;spot.hours_source_url=url;spot.hours_source_label=row.source_label;spot.hours_checked_at=row.checked_at;
+    }catch(e){console.warn("kto_hours_detail",String(e).slice(0,120));}
+  }));
+  console.info("kto_hours_lookup",JSON.stringify({requested:missing.length,matched:matches.length}));
+}
+
 // No paid AI or automatic external AI requests. Only published, verified cached hours.
 async function enrichHours(db: ReturnType<typeof createClient>, _placeId: string, spots: Spot[]) {
   const keys=spots.map(hoursKey);
@@ -188,6 +261,7 @@ async function enrichHours(db: ReturnType<typeof createClient>, _placeId: string
       spot.hours_checked_at=row.checked_at;
     }
   }
+  try { await enrichKtoHours(db,_placeId,spots,known); } catch(e) { console.warn('kto_hours',String(e).slice(0,120)); }
 }
 
 Deno.serve(async (req: Request) => {
