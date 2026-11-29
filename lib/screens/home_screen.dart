@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/recent_place_searches.dart';
 import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../config/app_config.dart';
@@ -84,6 +86,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loadingAddressSuggestions = false;
   int _searchRequestId = 0;
   List<Map<String, dynamic>> _addressSuggestions = [];
+  List<String> _recentSearches = [];
+  late final String _searchHistoryKey;
+  late final Future<void> _historyReady;
+  SharedPreferences? _historyPrefs;
   List<Place> places = [];
   Set<String> saved = {};
   int tab = 0;
@@ -131,6 +137,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _searchHistoryKey = 'roadmap_recent_place_searches_v1_$_currentAuthorId';
+    _historyReady = _loadSearchHistory();
     AppConfig.naverMapReady.addListener(_onNaverMapReadyChanged);
     _load();
     _locate(initial: true);
@@ -333,12 +341,45 @@ class _HomeScreenState extends State<HomeScreen> {
     return matches;
   }
 
+  Future<void> _loadSearchHistory() async {
+    try {
+      _historyPrefs = await SharedPreferences.getInstance();
+      final values = _historyPrefs!.getStringList(_searchHistoryKey) ?? [];
+      if (mounted) setState(() => _recentSearches = normalizeRecentSearches(values));
+    } catch (_) {
+      // Search remains available if local preferences cannot be read.
+    }
+  }
+
+  Future<void> _changeSearchHistory(List<String> Function(List<String>) change) async {
+    await _historyReady;
+    if (!mounted) return;
+    final next = change(_recentSearches);
+    setState(() => _recentSearches = next);
+    try {
+      await _historyPrefs?.setStringList(_searchHistoryKey, next);
+    } catch (_) {
+      // Keep the session history usable even if saving fails.
+    }
+  }
+
+  void _rememberSearch(String value) {
+    if (value.trim().isEmpty) return;
+    unawaited(_changeSearchHistory((items) => addRecentSearch(items, value)));
+  }
+
+  void _repeatRecentSearch(String value) {
+    search.text = value;
+    search.selection = TextSelection.collapsed(offset: value.length);
+    unawaited(_searchAddress());
+  }
+
   void _searchTextChanged(String value) {
     _searchSuggestionTimer?.cancel();
     final requestId = ++_searchRequestId;
     final q = value.trim();
     setState(() {
-      _showSearchSuggestions = q.isNotEmpty;
+      _showSearchSuggestions = true;
       _loadingAddressSuggestions = q.runes.length >= 3;
       _addressSuggestions = [];
     });
@@ -379,7 +420,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchFocus.requestFocus();
   }
 
-  void _chooseSuggestedPlace(Place place) {
+  void _chooseSuggestedPlace(Place place, {bool recordHistory = true}) {
+    if (recordHistory) _rememberSearch(place.name);
     search.text = place.name;
     _hideSearchSuggestions();
     final point = LatLng(place.latitude, place.longitude);
@@ -396,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final road = '${row['roadAddr'] ?? ''}'.trim();
     final parcel = '${row['jibunAddr'] ?? ''}'.trim();
     search.text = parcel.isNotEmpty ? parcel : road;
+    _rememberSearch(search.text);
     _hideSearchSuggestions();
     final lat = (row['lat'] as num?)?.toDouble();
     final lon = (row['lon'] as num?)?.toDouble();
@@ -411,8 +454,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _searchSuggestionPanel() {
     final q = search.text.trim();
-    if (!_showSearchSuggestions || q.isEmpty) return const SizedBox.shrink();
-    final placesFound = _looksLikeParcelAddress(q)
+    if (!_showSearchSuggestions || (q.isEmpty && _recentSearches.isEmpty)) return const SizedBox.shrink();
+    final placesFound = q.isEmpty || _looksLikeParcelAddress(q)
         ? <Place>[]
         : _matchingSearchPlaces(q).take(7).toList();
     final addresses = _addressSuggestions;
@@ -424,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         borderRadius: BorderRadius.circular(12),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 300),
+          constraints: BoxConstraints(maxHeight: q.isEmpty ? 230 : 300),
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 4),
             shrinkWrap: true,
@@ -472,11 +515,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   title: Text('주소를 검색하고 있습니다...'),
                 ),
-              if (placesFound.isEmpty && addresses.isEmpty && !_loadingAddressSuggestions)
+              if (q.isNotEmpty && placesFound.isEmpty && addresses.isEmpty && !_loadingAddressSuggestions)
                 const Padding(
                   padding: EdgeInsets.all(16),
                   child: Text('등록 장소나 주소 검색 결과가 없습니다. 지번주소는 현재 검색 서비스에서 조회되지 않을 수 있습니다.'),
                 ),
+              if (_recentSearches.isNotEmpty) ...[
+                if (q.isNotEmpty) const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, right: 8),
+                  child: Row(children: [
+                    const Expanded(child: Text('최근 검색', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
+                    TextButton(onPressed: () => _changeSearchHistory((_) => <String>[]), child: const Text('전체 삭제')),
+                  ]),
+                ),
+                ..._recentSearches.map((value) => ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  leading: const Icon(Icons.history, size: 22),
+                  title: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () => _repeatRecentSearch(value),
+                  trailing: IconButton(
+                    tooltip: '검색 이력 삭제',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => _changeSearchHistory((items) => removeRecentSearch(items, value)),
+                  ),
+                )),
+              ],
             ],
           ),
         ),
@@ -486,6 +551,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _searchAddress() async {
     final q=search.text.trim();if(q.isEmpty)return;
+    _rememberSearch(q);
     _hideSearchSuggestions();
     try{
       final isParcelAddress = _looksLikeParcelAddress(q);
@@ -502,7 +568,7 @@ class _HomeScreenState extends State<HomeScreen> {
           )));
         }
         if(picked!=null){
-          _chooseSuggestedPlace(picked);
+          _chooseSuggestedPlace(picked, recordHistory: false);
           return;
         }
       }
@@ -753,7 +819,7 @@ class _HomeScreenState extends State<HomeScreen> {
               controller: search,
               focusNode: _searchFocus,
               onChanged: _searchTextChanged,
-              onTap: () { if (search.text.trim().isNotEmpty) setState(() => _showSearchSuggestions = true); },
+              onTap: () => _searchTextChanged(search.text),
               onSubmitted: (_) => _searchAddress(),
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
