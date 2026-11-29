@@ -237,8 +237,10 @@ async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,
       if(!hours)return;
       const now=new Date(),url="https://www.data.go.kr/data/15101578/openapi.do";
       const row={provider_key:hoursKey(spot),name:spot.name,address:spot.address,opening_hours:hours,source_url:url,source_label:"한국관광공사 TourAPI (콘텐츠 "+id+")",checked_at:now.toISOString(),expires_at:new Date(now.getTime()+30*86400000).toISOString()};
-      const {error}=await db.from("nearby_food_verified_hours").upsert(row,{onConflict:"provider_key",ignoreDuplicates:true});
+      const {error}=await db.from("nearby_food_verified_hours").update(row).eq("provider_key",row.provider_key).lte("expires_at",now.toISOString());
       if(error)return;
+      const {error:insertError}=await db.from("nearby_food_verified_hours").upsert(row,{onConflict:"provider_key",ignoreDuplicates:true});
+      if(insertError)return;
       spot.opening_hours=hours;spot.hours_source_url=url;spot.hours_source_label=row.source_label;spot.hours_checked_at=row.checked_at;
     }catch(e){console.warn("kto_hours_detail",String(e).slice(0,120));}
   }));
