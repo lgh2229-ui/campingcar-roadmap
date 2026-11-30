@@ -113,7 +113,7 @@ jobs:
         run: |
           CODE=$(sed -n 's/^version: .*+\([0-9][0-9]*\)$/\1/p' pubspec.yaml)
           test -n "$CODE" || (echo "Cannot read versionCode" && exit 1)
-          if [ "$CODE" -le 136 ]; then echo "versionCode $CODE must be > 136 for the next Play upload"; exit 1; fi
+          if [ "$CODE" -le 164 ]; then echo "versionCode $CODE must be > 164 for this release"; exit 1; fi
           echo "Building Play versionCode $CODE"
       - name: Verify Supabase build configuration
         env:
@@ -140,11 +140,23 @@ jobs:
       - name: Verify final merged release manifest excludes broad media permissions
         run: python tool/check_release_media_permissions.py
       - name: Upload AAB
+        id: upload_aab
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-play-aab-1.9.70-164
+          name: campingcar-roadmap-play-aab-1.9.71-165
           path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
           retention-days: 14
+
+      - name: Show AAB download link in build summary
+        env:
+          AAB_DOWNLOAD_URL: ${{ steps.upload_aab.outputs.artifact-url }}
+        run: |
+          {
+            echo "## AAB 다운로드"
+            echo "[Play 업로드용 AAB ZIP 다운로드](${AAB_DOWNLOAD_URL})"
+            echo "압축을 푼 후 app-release.aab를 Play Console에 업로드하세요."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Play Store signature icon
         uses: actions/upload-artifact@v4
