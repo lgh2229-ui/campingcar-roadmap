@@ -22,7 +22,7 @@ type Spot = {
   latitude: number; longitude: number; distance_m: number;
   score: number | null; url: string;
   source: "kakao" | "curated" | "community" | "osm";
-  comment?: string; kakao_id?: string;
+  comment?: string; kakao_id?: string; rank?: number | null;
   /** Documented OSM/verified weekly schedule; absent for providers without hours. */
   opening_hours?: string | null;
   hours_source_url?: string | null;
@@ -248,6 +248,42 @@ async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,
 }
 
 // No paid AI or automatic external AI requests. Only published, verified cached hours.
+// Authorized ordered data feed adapter. Array order is authoritative; never
+// sort by score, distance, or user rating. No AI and no guessed rankings.
+type OrderEntry = {name:string; aliases?:string[]; opening_hours?:string; url?:string; score?:number};
+function regionQuery(address:string):string {
+  const parts = address.trim().split(/\s+/);
+  const end = parts.findIndex((p,i)=>i>0 && /(?:읍|면|동|리)$/.test(p));
+  return (end>=0 ? parts.slice(0,end+1).join(" ") : parts.slice(0,3).join(" ")).trim();
+}
+function entryNames(e:OrderEntry):string[] {
+  return [e.name,...(Array.isArray(e.aliases)?e.aliases:[])].filter(x=>typeof x==="string"&&x.length>1).map(tidy);
+}
+async function originalOrder(db:ReturnType<typeof createClient>,placeId:string,address:string,lat:number,lon:number) {
+  const {data:cached,error}=await db.from("nearby_food_original_order").select("*").eq("place_id",placeId).maybeSingle();
+  if(error)console.warn("original_rank_cache",error.message);
+  const query=regionQuery(address);
+  const endpoint=Deno.env.get("DININGCODE_ORDERED_FEED_URL");
+  const key=Deno.env.get("DININGCODE_ORDERED_FEED_TOKEN");
+  // Enable only with an authorized data provider; no assumed public API.
+  if(endpoint&&key&&query&&(!cached||Date.now()-Date.parse(cached.checked_at)>86400000)){
+    try{
+      const url=new URL(endpoint);
+      if(url.protocol!=="https:")throw Error("invalid_feed_url");
+      url.searchParams.set("query",query);url.searchParams.set("latitude",String(lat));url.searchParams.set("longitude",String(lon));url.searchParams.set("radius_m",String(RADIUS));
+      const res=await fetch(url,{headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(6500)});
+      if(!res.ok)throw Error("ordered_feed_http_"+res.status);
+      const payload=await res.json();
+      if(!Array.isArray(payload.entries)||payload.entries.length===0||payload.entries.length>100||payload.entries.some((e:OrderEntry)=>!e||typeof e.name!=="string"||!e.name.trim()))throw Error("invalid_ordered_feed");
+      const source_url="https://www.diningcode.com/list.dc?query="+encodeURIComponent(query);
+      const row={place_id:placeId,source_query:query,source_url,entries:payload.entries,checked_at:new Date().toISOString()};
+      const {error:writeError}=await db.from("nearby_food_original_order").upsert(row);
+      if(writeError)console.warn("ordered_feed_cache",writeError.message);
+      return row;
+    }catch(e){console.warn("ordered_feed_unavailable",String(e).slice(0,100));}
+  }
+  return cached;
+}
 async function enrichHours(db: ReturnType<typeof createClient>, _placeId: string, spots: Spot[]) {
   const keys=spots.map(hoursKey);
   if(!keys.length)return;
@@ -293,7 +329,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: "invalid_place" }, 400);
     }
     const { data: place, error: placeError } = await userDb.from("places")
-      .select("id, latitude, longitude, approval_status")
+      .select("id, latitude, longitude, address, approval_status")
       .eq("id", placeId).single();
     if (placeError || !place || place.approval_status !== "approved") {
       return json({ error: "place_not_found" }, 404);
@@ -437,31 +473,42 @@ Deno.serve(async (req: Request) => {
         all.push(item);
       }
     }
-    all.sort((a, b) =>
-      (b.score ?? -1) - (a.score ?? -1) ||
-      (a.source === "community" ? -1 : 0) - (b.source === "community" ? -1 : 0) ||
-      a.distance_m - b.distance_m ||
-      a.name.localeCompare(b.name)
-    );
-    // Display numbered positions only for businesses with published
-    // restaurant scores. Other nearby businesses are a separate distance
-    // listing and must NEVER be presented as the top-ranked restaurants.
-    let scoredPosition = 0;
-    const ranked = all.filter(r => r.score != null && r.source === 'curated').slice(0,20);
-    // Never fill a verified restaurant ranking with unscored distance results.
-    const approved = all.filter(r => r.score == null && r.source === 'community').slice(0,20 - ranked.length);
-    const selected = [...ranked, ...approved];
-    try { await enrichHours(adminDb,placeId,selected); } catch(e) { console.warn("food_hours_enrichment",String(e)); }
-    const top = selected.map((r) => ({
-      ...r,
-      rank: r.score == null ? null : ++scoredPosition,
+    const snapshot = await originalOrder(adminDb,placeId,String(place.address||""),lat,lon);
+    const entries:OrderEntry[] = Array.isArray(snapshot?.entries) ? snapshot.entries : [];
+    const ranked:Spot[] = [];
+    // Resolve every source entry against nearby POIs. A missing coordinate does
+    // not move later source positions up; radius remains a hard constraint.
+    const resolved=await Promise.all(entries.slice(0,20).map(async (entry,i)=>{
+      const names=entryNames(entry);
+      const matching=all.filter(x=>names.includes(tidy(x.name)));
+      let spot:Spot|undefined=matching.length===1?matching[0]:undefined;
+      if(!spot&&kakao&&names.length){
+        try{
+          const url=new URL("https://dapi.kakao.com/v2/local/search/keyword.json");
+          url.search=new URLSearchParams({query:entry.name,x:String(lon),y:String(lat),radius:String(RADIUS),size:"15",sort:"accuracy"}).toString();
+          const data=await kakaoQuery(kakao,url);
+          const raw=Array.isArray(data?.documents)?data.documents:[];
+          const hits=raw.map(d=>fromKakao(d,lat,lon)).filter((x):x is Spot=>x!==null&&names.includes(tidy(x.name)));
+          if(hits.length===1)spot=hits[0];
+        }catch(e){console.warn("rank_place_match",String(e).slice(0,100));}
+      }
+      if(!spot||spot.distance_m>RADIUS)return null;
+      const hours=typeof entry.opening_hours==="string"&&entry.opening_hours.length<=200?entry.opening_hours:spot.opening_hours;
+      return {...spot,source:"curated" as const,rank:i+1,score:Number.isFinite(entry.score)?entry.score!:spot.score,opening_hours:hours};
     }));
+    for(const item of resolved)if(item&&!ranked.some(x=>isDuplicate(x,item)))ranked.push(item);
+    const fallback=all.filter(x=>(x.source==="curated"||x.source==="community")&&!ranked.some(r=>isDuplicate(r,x)))
+      .map(x=>({...x,rank:null,score:null})).slice(0,20-ranked.length);
+    const selected=[...ranked,...fallback];
+    try { await enrichHours(adminDb,placeId,selected); } catch(e) { console.warn("food_hours_enrichment",String(e)); }
     return json({
-      spots: top, radius_m: RADIUS, max_results: 20,
-      scored_count: scoredPosition,
-      ordering: "verified_score_only_plus_separate_approved",
-      source_status: ranked.length >= 20 ? "ok" : "partial",
-      cache_hit: Boolean(isFresh),
+      spots:selected, radius_m:RADIUS,max_results:20,scored_count:ranked.length,
+      ordering:"diningcode_original_search_order",
+      source_status:entries.length>=20&&ranked.length===20?"ok":"partial",
+      source_query:snapshot?.source_query??regionQuery(String(place.address||"")),
+      source_url:snapshot?.source_url??null,
+      source_checked_at:snapshot?.checked_at??null,
+      cache_hit:Boolean(isFresh),
     });
   } catch (e) {
     console.error("nearby-food:", String(e));

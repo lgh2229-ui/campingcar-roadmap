@@ -207,7 +207,7 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
                 )),
               ]),
               const SizedBox(height: 6),
-              const Text('반경 1.5km · 확인된 맛집 점수 순 · 최대 20곳',
+              const Text('반경 1.5km · 원본 검색 순위 · 최대 20곳',
                 style: TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
               Expanded(child: NearbyDiningCodeSection(
