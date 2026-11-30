@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/place.dart';
 import '../repositories/supabase_repository.dart';
 import 'admin_home_screen.dart';
+import 'food_recommendation_admin_screen.dart';
 
 /// Permanent admin notification history. Reading never deletes an event.
 class AdminNotificationLogScreen extends StatefulWidget {
@@ -65,6 +66,14 @@ class _AdminNotificationLogScreenState extends State<AdminNotificationLogScreen>
           return;
         }
       }
+      if (kind == 'food_recommendation' && id.isNotEmpty) {
+        if (!mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => FoodRecommendationAdminScreen(recommendationId: id),
+        ));
+        if (mounted) await load();
+        return;
+      }
       String title = '${n['title'] ?? '알림'}';
       final lines = <String>[];
       final photos = <String>[];
@@ -115,13 +124,16 @@ class _AdminNotificationLogScreenState extends State<AdminNotificationLogScreen>
             '설명: ${m['description'] ?? ''}', '연락처: ${m['phone'] ?? ''}']);
           photos.addAll(List<String>.from(m['image_urls'] ?? const []));
         }
-      } else if (kind == 'feedback') {
+      } else if (kind == 'feedback' || kind == 'feedback_submitted' || kind == 'feedback_reply') {
         final f = await one('app_feedback', id);
         if (f != null) { title = '${f['title'] ?? title}'; lines.add('${f['body'] ?? ''}'); photos.addAll(List<String>.from(f['photo_urls'] ?? const [])); }
       } else if (kind == 'place_request' || kind == 'place_result') {
         final p = await one('places', id);
         if (p != null) lines.addAll(['장소: ${p['name'] ?? ''}', '주소: ${p['address'] ?? ''}',
           '시설: ${p['services'] ?? ''}', '이용안내: ${p['note'] ?? ''}']);
+       } else if (kind == 'food_recommendation_result') {
+        final f = await one('food_recommendations', id);
+        if (f != null) lines.addAll(['매장: ${f['name'] ?? ''}', '주소: ${f['address'] ?? ''}', '추천 내용: ${f['comment'] ?? ''}', '상태: ${f['status'] ?? ''}']);
       } else if (kind == 'new_activity_report') {
         final a = await one('place_activity_reports', id);
         if (a != null) lines.addAll(['활동: ${a['activity'] ?? ''}', '신고내용: ${a['reason'] ?? ''}']);

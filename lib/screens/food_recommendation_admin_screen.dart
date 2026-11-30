@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FoodRecommendationAdminScreen extends StatefulWidget {
-  const FoodRecommendationAdminScreen({super.key});
+  const FoodRecommendationAdminScreen({super.key, this.recommendationId});
+  final String? recommendationId;
 
   @override
   State<FoodRecommendationAdminScreen> createState() =>
@@ -17,10 +18,22 @@ class _FoodRecommendationAdminScreenState
   bool showDone = false;
 
   Future<List<Map<String, dynamic>>> _load() async {
-    final rows = await db.from('food_recommendations')
-        .select('id,name,category,address,comment,origin_place_id,user_id,status,latitude,longitude,created_at')
-        .eq('status', showDone ? 'approved' : 'pending')
-        .order('created_at', ascending: false);
+    var query = db.from('food_recommendations')
+        .select('id,name,category,address,comment,origin_place_id,user_id,status,latitude,longitude,created_at');
+    final id = widget.recommendationId;
+    if (id != null) {
+      query = query.eq('id', id);
+      final uid = db.auth.currentUser?.id;
+      if (uid != null) {
+        try {
+          await db.from('notifications').update({'is_read': true})
+              .eq('user_id', uid).eq('kind', 'food_recommendation').eq('reference_id', id);
+        } catch (_) { /* Opening the recommendation must still work. */ }
+      }
+    } else {
+      query = query.eq('status', showDone ? 'approved' : 'pending');
+    }
+    final rows = await query.order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
   }
 
@@ -70,7 +83,7 @@ class _FoodRecommendationAdminScreenState
     appBar: AppBar(title: const Text('맛집 추천 승인')),
     body: Column(
       children: [
-        Padding(
+        if (widget.recommendationId == null) Padding(
           padding: const EdgeInsets.all(12),
           child: SegmentedButton<bool>(
             segments: const [
@@ -94,7 +107,7 @@ class _FoodRecommendationAdminScreenState
               child: Text('추천 목록을 불러오지 못했습니다.'),
             );
             final rows = snapshot.data ?? [];
-            if (rows.isEmpty) return Center(child: Text(showDone
+            if (rows.isEmpty) return Center(child: Text(widget.recommendationId != null ? '해당 추천 내역을 찾을 수 없습니다.' : showDone
                 ? '승인된 맛집 추천이 없습니다.' : '대기 중인 맛집 추천이 없습니다.'));
             return ListView.separated(
               padding: const EdgeInsets.all(12),
@@ -115,7 +128,8 @@ class _FoodRecommendationAdminScreenState
                         Text('추천 이유: ${x['comment']}'),
                       Text('위치: ${x['latitude']}, ${x['longitude']}',
                         style: const TextStyle(fontSize: 11)),
-                      if (!showDone) Padding(
+                      Text('상태: ' + (x['status'] == 'approved' ? '승인 완료' : x['status'] == 'rejected' ? '반려' : '승인 대기')),
+                      if (x['status'] == 'pending') Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Row(children: [
                           Expanded(child: OutlinedButton(
