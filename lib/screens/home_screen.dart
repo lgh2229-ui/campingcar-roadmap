@@ -27,6 +27,7 @@ import '../repositories/auth_repository.dart';
 import '../widgets/place_detail_sheet.dart';
 import '../widgets/member_activity_card.dart';
 import 'member_reward_screen.dart';
+import 'vehicle_market_screen.dart';
 import '../widgets/price_thousands_formatter.dart';
 import '../widgets/recreation_picker.dart';
 import '../widgets/activity_insight_sheet.dart';
@@ -694,7 +695,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_mapPage(), _savedPage(), _myPlacesPage(), _profilePage()];
+    final pages = <Widget>[_mapPage(), _savedPage(), _myPlacesPage(), const VehicleMarketScreen()];
+    // The profile tab is always appended last; never hard-code its index.
+    pages.add(_profilePage(active: tab == pages.length));
     return Scaffold(
       // Keep the live map mounted when switching to Saved / My Places.
       // Recreating its native view would otherwise reset the camera.
@@ -706,6 +709,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: '지도'),
           NavigationDestination(icon: Icon(Icons.star_border), selectedIcon: Icon(Icons.star), label: '저장'),
           NavigationDestination(icon: Icon(Icons.add_location_alt_outlined), selectedIcon: Icon(Icons.add_location_alt), label: '내등록'),
+          NavigationDestination(icon: Icon(Icons.directions_car_outlined), selectedIcon: Icon(Icons.directions_car), label: '중고마켓'),
           NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '내정보'),
         ],
       ),
@@ -910,13 +914,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _profilePage() => Scaffold(
+  Widget _profilePage({required bool active}) => Scaffold(
         appBar: AppBar(title: const Text('내정보'), actions: [IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout))]),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Card(child: ListTile(leading: const Icon(Icons.person), title: Text(widget.user.displayName), subtitle: Text('아이디 ${widget.user.userId}\n${widget.user.phone}${widget.user.phoneVerified ? ' · 인증완료' : ''}', maxLines: 2))),
           const SizedBox(height: 12),
-          MemberActivityCard(active: tab == 3),
-          MemberRewardCard(active: tab == 3),
+          MemberActivityCard(active: active),
+          MemberRewardCard(active: active),
           const SizedBox(height: 12),
           FilledButton.tonal(onPressed: _passwordGate, child: const Text('개인정보 변경')),
           const SizedBox(height: 8),

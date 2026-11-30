@@ -169,7 +169,8 @@ if icon_start >= 0 and icon_end >= 0:
 '''
     s = s[:icon_start] + icon_code + s[icon_end:]
 
-s = s.replace("    final pages = [_mapPage(), _savedPage(), _myPlacesPage(), _profilePage()];", "    final pages = [_mapPage(), _savedPage(), _myPlacesPage(), const VehicleMarketScreen(), _profilePage()];")
+if "pages.add(_profilePage(active: tab == pages.length));" not in s:
+    raise SystemExit("Profile tab must derive its active state from actual navigation order")
 if "label: '중고마켓'" not in s:
     s = s.replace("          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '내정보'),", "          NavigationDestination(icon: Icon(Icons.directions_car_outlined), selectedIcon: Icon(Icons.directions_car), label: '중고마켓'),\n          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '내정보'),")
 

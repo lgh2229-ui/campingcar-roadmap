@@ -15,7 +15,7 @@ class _MemberActivityCardState extends State<MemberActivityCard> {
     if (widget.active && !oldWidget.active) _data = _fetch();
   }
   Future<Map<String,dynamic>> _fetch() async {
-    final result = await Supabase.instance.client.rpc('roadmap_my_activity_counts');
+    final result = await Supabase.instance.client.rpc('roadmap_my_activity_counts').timeout(const Duration(seconds: 15));
     final rows = result as List;
     return rows.isEmpty ? <String,dynamic>{} : Map<String,dynamic>.from(rows.first as Map);
   }
@@ -24,7 +24,11 @@ class _MemberActivityCardState extends State<MemberActivityCard> {
     const thresholds = [0,100,300,700,1500,3000];
     return Card(child: Padding(padding: const EdgeInsets.all(16),
       child: FutureBuilder<Map<String,dynamic>>(future: _data, builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const Text('회원 활동을 불러오는 중…');
+        if (_data == null) return Row(children: [
+          const Expanded(child: Text('회원 활동 조회')),
+          TextButton(onPressed: () => setState(() => _data = _fetch()),child: const Text('조회')),
+        ]);
+        if (snap.connectionState != ConnectionState.done && !snap.hasData) return const Text('회원 활동을 불러오는 중…');
         if (snap.hasError) return Row(children: [
           const Expanded(child: Text('회원 활동을 불러오지 못했습니다.')),
           TextButton(onPressed: () => setState(() => _data = _fetch()),child: const Text('다시 시도')),
@@ -52,7 +56,7 @@ class _MemberActivityCardState extends State<MemberActivityCard> {
           const SizedBox(height: 6),
           Text(next == null ? '최고 레벨' : '다음 레벨까지 ${next-score} 활동점수'),
           const SizedBox(height: 10),
-          Text('활동 레벨 시범 표시 · 현금성 포인트 적립 및 교환은 준비 중입니다.',
+          Text('활동 레벨은 포인트 잔액과 별도로 산정됩니다.',
             style: TextStyle(fontSize: 11,color: scheme.onSurfaceVariant)),
         ]);
       }),

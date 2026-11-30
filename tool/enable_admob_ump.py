@@ -209,7 +209,7 @@ replace_once(
 )
 home = Path('lib/screens/home_screen.dart')
 s = home.read_text(encoding='utf-8')
-start = s.find('Widget _profilePage()')
+start = s.find('Widget _profilePage(')
 end = s.find('Future<void> _openMyResponses()', start)
 if start < 0 or end < 0:
     raise SystemExit('UMP profile location not found')

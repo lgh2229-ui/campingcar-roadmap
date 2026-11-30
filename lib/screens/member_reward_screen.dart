@@ -12,7 +12,7 @@ class MemberRewardCard extends StatefulWidget {
 class _MemberRewardCardState extends State<MemberRewardCard> {
   Future<Map<String,dynamic>>? data;
   Future<Map<String,dynamic>> load() async {
-    final rows = await Supabase.instance.client.rpc('roadmap_reward_balance') as List;
+    final rows = await Supabase.instance.client.rpc('roadmap_reward_balance').timeout(const Duration(seconds: 15)) as List;
     return Map<String,dynamic>.from(rows.first as Map);
   }
   @override void initState(){super.initState();if(widget.active)data=load();}
@@ -20,6 +20,7 @@ class _MemberRewardCardState extends State<MemberRewardCard> {
   @override Widget build(BuildContext context)=>Card(child:Padding(padding:const EdgeInsets.all(16),
     child:FutureBuilder<Map<String,dynamic>>(future:data,builder:(context,snap){
       if(snap.hasError)return ListTile(title:const Text('포인트 조회 실패'),trailing:IconButton(onPressed:()=>setState(()=>data=load()),icon:const Icon(Icons.refresh)));
+      if(data==null)return ListTile(title:const Text('포인트 조회'),trailing:TextButton(onPressed:()=>setState(()=>data=load()),child:const Text('조회')));
       if(!snap.hasData)return const Text('포인트 조회 중…');
       final row=snap.data!;
       return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -54,7 +55,7 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
         db.from('roadmap_reward_ledger').select().eq('user_id',uid).order('id',ascending:false).range(offset,offset+99),
         db.from('roadmap_reward_requests').select('id,title,status,reason,created_at').eq('user_id',uid).order('created_at',ascending:false).limit(100),
         db.from('roadmap_reward_settings').select().single(),
-      ]);
+      ]).timeout(const Duration(seconds: 15));
       if(!mounted)return;
       final rows=List<Map<String,dynamic>>.from(a[1] as List);
       final cfg=Map<String,dynamic>.from(a[3] as Map);
