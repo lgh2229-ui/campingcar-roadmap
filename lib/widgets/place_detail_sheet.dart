@@ -893,7 +893,7 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
             Expanded(child: FilledButton.tonalIcon(
               onPressed: widget.onReview,
               icon: const Icon(Icons.rate_review_outlined, size: 18),
-              label: const Text('검증 리뷰'),
+              label: const Text('리뷰·사진 등록'),
             )),
           ]),
           if (widget.isAdministrator) ...[

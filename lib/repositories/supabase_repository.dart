@@ -58,7 +58,39 @@ class SupabaseRepository implements AppDataRepository {
   @override Future<Set<String>> savedIds() async {final rows=await client.from('favorites').select('place_id').eq('user_id',_uid);return (rows as List).map((e)=>'${e['place_id']}').toSet();}
   @override Future<void> saveSavedIds(Set<String> ids) async {final existing=await savedIds(),add=ids.difference(existing),remove=existing.difference(ids);if(add.isNotEmpty)await client.from('favorites').insert(add.map((id)=>{'user_id':_uid,'place_id':id}).toList());if(remove.isNotEmpty)await client.from('favorites').delete().eq('user_id',_uid).inFilter('place_id',remove.toList());}
   @override Future<List<PlaceReview>> reviews(String placeId) async {final rows=await client.from('reviews_view').select().eq('place_id',placeId).order('created_at',ascending:false);return (rows as List).map((e)=>PlaceReview.fromJson(Map<String,dynamic>.from(e))).toList();}
-  @override Future<void> addReview({required String placeId,required String status,required String body,List<File> photos=const []}) async {final urls=<String>[];for(final file in photos){final ext=file.path.split('.').last.toLowerCase();final safe=RegExp(r'^[a-z0-9]{2,5}$').hasMatch(ext)?ext:'jpg';final path='$_uid/reviews/${const Uuid().v4()}.$safe';await client.storage.from(_bucket).upload(path,file,fileOptions:const FileOptions(cacheControl:'3600',upsert:false));urls.add(client.storage.from(_bucket).getPublicUrl(path));}await client.from('reviews').insert({'place_id':placeId,'author_id':_uid,'status':status,'body':body.trim(),'photo_urls':urls});}
+  @override
+  Future<void> addReview({required String placeId, required String status,
+    required String body, List<File> photos = const []}) async {
+    if (body.trim().isEmpty) throw ArgumentError('리뷰 내용을 입력해주세요.');
+    if (photos.length > 10) throw ArgumentError('사진은 최대 10장입니다.');
+    final uid = _uid;
+    final paths = <String>[], urls = <String>[];
+    for (final file in photos) {
+      if (await file.length() > 5 * 1024 * 1024) {
+        throw ArgumentError('사진 한 장은 5MB 이하여야 합니다.');
+      }
+    }
+    try {
+      for (final file in photos) {
+        final ext = file.path.split('.').last.toLowerCase();
+        final safe = ['png','webp','jpg','jpeg','heic','heif'].contains(ext) ? ext : 'jpg';
+        final path = '$uid/reviews/${const Uuid().v4()}.$safe';
+        final mime = safe == 'png' ? 'image/png' : safe == 'webp' ? 'image/webp' :
+          safe == 'heic' ? 'image/heic' : safe == 'heif' ? 'image/heif' : 'image/jpeg';
+        await client.storage.from(_bucket).upload(path, file,
+          fileOptions: FileOptions(contentType: mime, cacheControl: '3600', upsert: false));
+        paths.add(path);
+        urls.add(client.storage.from(_bucket).getPublicUrl(path));
+      }
+      await client.from('reviews').insert({'place_id': placeId,'author_id': uid,
+        'status': status,'body': body.trim(),'photo_urls': urls});
+    } catch (_) {
+      if (paths.isNotEmpty) {
+        try { await client.storage.from(_bucket).remove(paths); } catch (_) {}
+      }
+      rethrow;
+    }
+  }
   @override Future<void> updateReview({required String reviewId,required String status,required String body}) async {final u=await client.from('reviews').update({'status':status,'body':body.trim()}).eq('id',reviewId).eq('author_id',_uid).select('id');if((u as List).isEmpty)throw Exception('본인이 작성한 리뷰만 수정할 수 있습니다.');}
   @override Future<void> deleteReview(String reviewId) async {final d=await client.from('reviews').delete().eq('id',reviewId).eq('author_id',_uid).select('id');if((d as List).isEmpty)throw Exception('본인이 작성한 리뷰만 삭제할 수 있습니다.');}
   @override Future<List<ReviewComment>> reviewComments(String reviewId) async {final rows=await client.from('review_comments').select().eq('review_id',reviewId).order('created_at');return (rows as List).map((e)=>ReviewComment.fromJson(Map<String,dynamic>.from(e))).toList();}

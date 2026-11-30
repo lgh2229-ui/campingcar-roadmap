@@ -25,6 +25,7 @@ import '../models/review_comment.dart';
 import '../repositories/app_data_repository.dart';
 import '../repositories/auth_repository.dart';
 import '../widgets/place_detail_sheet.dart';
+import '../widgets/member_activity_card.dart';
 import '../widgets/price_thousands_formatter.dart';
 import '../widgets/recreation_picker.dart';
 import '../widgets/activity_insight_sheet.dart';
@@ -913,6 +914,8 @@ class _HomeScreenState extends State<HomeScreen> {
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Card(child: ListTile(leading: const Icon(Icons.person), title: Text(widget.user.displayName), subtitle: Text('아이디 ${widget.user.userId}\n${widget.user.phone}${widget.user.phoneVerified ? ' · 인증완료' : ''}', maxLines: 2))),
           const SizedBox(height: 12),
+          MemberActivityCard(active: tab == 3),
+          const SizedBox(height: 12),
           FilledButton.tonal(onPressed: _passwordGate, child: const Text('개인정보 변경')),
           const SizedBox(height: 8),
           OutlinedButton(onPressed: _vehicleDialog, child: const Text('차량정보 변경')),
@@ -1363,9 +1366,90 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openReview(Place p) async {
-    String status='ok'; final body=TextEditingController(); final photos=<XFile>[];
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('검증리뷰'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[RadioListTile<String>(value:'ok',groupValue:status,onChanged:(v)=>setS(()=>status=v!),title:const Text('이용가능')),RadioListTile<String>(value:'change',groupValue:status,onChanged:(v)=>setS(()=>status=v!),title:const Text('변경')),RadioListTile<String>(value:'bad',groupValue:status,onChanged:(v)=>setS(()=>status=v!),title:const Text('이용불가')),TextField(controller:body,maxLength:200,maxLines:3,decoration:const InputDecoration(labelText:'리뷰 내용')),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:()async{final picked=await ImagePicker().pickMultiImage(imageQuality:82,limit:10);if(picked.isNotEmpty)setS((){for(final x in picked){if(photos.length<10&&!photos.any((e)=>e.path==x.path))photos.add(x);}});},icon:const Icon(Icons.add_photo_alternate_outlined),label:Text('사진 첨부 ('+photos.length.toString()+'/10)'))),if(photos.isNotEmpty)SizedBox(height:72,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:photos.length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i)=>Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:Image.file(File(photos[i].path),width:88,height:72,fit:BoxFit.cover)),Positioned(right:0,top:0,child:InkWell(onTap:()=>setS(()=>photos.removeAt(i)),child:const CircleAvatar(radius:11,child:Icon(Icons.close,size:14))))]))),if(status!='ok')const Padding(padding:EdgeInsets.only(top:8),child:Text('변경/이용불가 리뷰는 관리자 검증리뷰 확인 목록에도 자동 등록됩니다.',style:TextStyle(fontSize:12)))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('등록'))])));
-    if(ok!=true)return;try{await widget.data.addReview(placeId:p.id,status:status,body:body.text,photos:photos.map((e)=>File(e.path)).toList());_msg('검증리뷰가 등록되었습니다.');await _load();if(mounted)_showPlace(p);}catch(e){_msg('리뷰 등록에 실패했습니다: '+e.toString());}
+    String status = 'ok';
+    final body = TextEditingController();
+    final photos = <XFile>[];
+    bool saving = false;
+    try {
+      final saved = await showDialog<bool>(
+        context: context, barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => PopScope(
+          canPop: !saving,
+          child: AlertDialog(
+            title: const Text('장소 리뷰 작성'),
+            content: SizedBox(width: 420, child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                for (final item in const [('ok','이용가능'),('change','변경'),('bad','이용불가')])
+                  RadioListTile<String>(value: item.$1, groupValue: status,
+                    onChanged: saving ? null : (v) => setS(() => status = v!),
+                    title: Text(item.$2), dense: true),
+                TextField(controller: body, enabled: !saving, maxLength: 200,
+                  minLines: 3, maxLines: 5,
+                  decoration: const InputDecoration(labelText: '방문 소감 및 이용 정보', border: OutlineInputBorder())),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: saving || photos.length >= 10 ? null : () async {
+                    try {
+                      final picked = await ImagePicker().pickMultiImage(
+                        imageQuality: 82, maxWidth: 1600, maxHeight: 1600, limit: 10);
+                      if (!ctx.mounted) return;
+                      setS(() {
+                        for (final x in picked) {
+                          if (photos.length == 10) break;
+                          if (!photos.any((e) => e.path == x.path)) photos.add(x);
+                        }
+                      });
+                    } catch (_) { if (ctx.mounted) _msg('사진을 선택하지 못했습니다.'); }
+                  },
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  label: Text('리뷰 사진 첨부 (${photos.length}/10)')),
+                const Text('직접 촬영한 현장 사진을 첨부해주세요. 사진은 선택 사항입니다.',
+                  style: TextStyle(fontSize: 12)),
+                if (photos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8),
+                  child: SizedBox(height: 88, child: ListView.separated(
+                    scrollDirection: Axis.horizontal, itemCount: photos.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => Stack(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(8),
+                        child: Image.file(File(photos[i].path), width: 100, height: 88, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox(width: 100, child: Icon(Icons.broken_image_outlined)))),
+                      Positioned(right: 0, top: 0, child: IconButton(
+                        onPressed: saving ? null : () => setS(() => photos.removeAt(i)),
+                        tooltip: '선택한 사진 삭제',
+                        icon: const CircleAvatar(radius: 12, child: Icon(Icons.close, size: 16)))),
+                    ])))),
+                if (status != 'ok') const Padding(padding: EdgeInsets.only(top: 8),
+                  child: Text('변경·이용불가 리뷰는 관리자 확인 목록에 등록됩니다.', style: TextStyle(fontSize: 12))),
+              ]))),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const Text('취소')),
+              FilledButton(onPressed: saving ? null : () async {
+                if (body.text.trim().isEmpty) { _msg('리뷰 내용을 입력해주세요.'); return; }
+                setS(() => saving = true);
+                try {
+                  await widget.data.addReview(placeId: p.id, status: status,
+                    body: body.text.trim(), photos: photos.map((e) => File(e.path)).toList());
+                  if (ctx.mounted) {
+                    setS(() => saving = false);
+                    Navigator.pop(ctx, true);
+                  }
+                } catch (e) {
+                  if (ctx.mounted) { setS(() => saving = false); _msg('리뷰 등록 실패: $e'); }
+                }
+              }, child: saving ? const SizedBox(width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2)) : const Text('등록')),
+            ],
+          ),
+        )),
+      );
+      if (saved == true && mounted) {
+        _msg('장소 리뷰가 등록되었습니다.');
+        await _load();
+      }
+      if (mounted) await _showPlace(p);
+    } finally { body.dispose(); }
   }
 
   Future<void> _adminEditPlace(Place p) async {
