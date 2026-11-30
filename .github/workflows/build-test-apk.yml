@@ -27,6 +27,12 @@ on:
       - test/price_and_links_test.dart
       - lib/widgets/roadmap_naver_map.dart
       - lib/screens/home_screen.dart
+      - lib/screens/member_reward_screen.dart
+      - lib/screens/reward_admin_screen.dart
+      - lib/widgets/member_activity_card.dart
+      - lib/screens/admin_notification_log_screen.dart
+      - lib/screens/admin_management_screen.dart
+      - lib/main.dart
       - pubspec.yaml
       - lib/screens/vehicle_market_screen.dart
       - lib/widgets/place_marker_icons.dart
