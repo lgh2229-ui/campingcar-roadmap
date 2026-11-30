@@ -49,7 +49,7 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
     try{
       final uid=db.auth.currentUser!.id;
       final offset=next?entries.length:0;
-      final a=await Future.wait([
+      final a=await Future.wait<dynamic>(<Future<dynamic>>[
         db.rpc('roadmap_reward_balance'),
         db.from('roadmap_reward_ledger').select().eq('user_id',uid).order('id',ascending:false).range(offset,offset+99),
         db.from('roadmap_reward_requests').select('id,title,status,reason,created_at').eq('user_id',uid).order('created_at',ascending:false).limit(100),
@@ -58,7 +58,13 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
       if(!mounted)return;
       final rows=List<Map<String,dynamic>>.from(a[1] as List);
       final cfg=Map<String,dynamic>.from(a[3] as Map);
-      setState(()=>{balance={...Map<String,dynamic>.from((a[0] as List).first as Map),...cfg},entries=next?[...entries,...rows]:rows,requests=List<Map<String,dynamic>>.from(a[2] as List),more=rows.length==100,error=null});
+      setState(() {
+        balance={...Map<String,dynamic>.from((a[0] as List).first as Map),...cfg};
+        entries=next?[...entries,...rows]:rows;
+        requests=List<Map<String,dynamic>>.from(a[2] as List);
+        more=rows.length==100;
+        error=null;
+      });
     }catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>loading=false);}
   }
   @override void initState(){super.initState();load();}
