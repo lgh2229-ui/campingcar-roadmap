@@ -298,8 +298,9 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
                 '반경 1.5km 내 확인된 맛집 순위가 없습니다.',
               ));
             }
-            final scored = rows.where((item) => item.score != null).toList();
-            final other = rows.where((item) => item.score == null && item.source == 'community').toList();
+            final scored = rows.where((item) => item.rank != null).toList()
+              ..sort((a,b) => a.rank!.compareTo(b.rank!));
+            final other = rows.where((item) => item.rank == null).toList();
             final muted = Theme.of(context).colorScheme.onSurfaceVariant;
             return ListView(
               children: [
@@ -330,6 +331,11 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
         ),
       ),
       const Divider(height: 12),
+      TextButton.icon(
+        onPressed: _openOriginalRank,
+        icon: const Icon(Icons.open_in_new, size: 17),
+        label: const Text('다이닝코드 원본 검색 열기'),
+      ),
       Padding(
         padding: const EdgeInsets.only(top: 6),
         child: SizedBox(
