@@ -47,7 +47,7 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(find.text('반경 1.5km · 원본 검색 순위 · 최대 20곳'), findsOneWidget);
-    expect(find.text('다이닝코드 원본 검색 열기'), findsOneWidget);
+    expect(find.text('다이닝코드 원본 검색 열기'), findsNothing);
     expect(find.text('내 맛집 추천하기'), findsOneWidget);
     expect(find.text('주변 맛집 검색'), findsNothing);
 

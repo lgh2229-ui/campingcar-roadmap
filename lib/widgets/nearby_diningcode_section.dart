@@ -57,7 +57,6 @@ class _DiningSpot {
 }
 
 class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
-  String? _sourceQuery;
   late Future<List<_DiningSpot>> result = _fetch();
   Timer? _statusRefreshTimer;
 
@@ -94,7 +93,6 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
     if (data is! Map || data['error'] != null || data['spots'] is! List) {
       throw StateError('주변맛집 조회 실패');
     }
-    _sourceQuery = data['source_query']?.toString();
     return (data['spots'] as List)
         .whereType<Map>()
         .map((row) => _DiningSpot.fromJson(Map<String, dynamic>.from(row)))
@@ -143,18 +141,6 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
       useSafeArea: true, showDragHandle: true,
       builder: (_) => ActivitySpotReviewSheet(placeId: widget.place.id,
         activity: 'food', spotKey: key, spotName: spot.name));
-  }
-
-  Future<void> _openOriginalRank() async {
-    final parts = widget.place.address.trim().split(RegExp(r'\s+'));
-    final end = parts.indexWhere((part) => ['읍','면','동','리'].any((suffix) => part.endsWith(suffix)));
-    final fallback = (end >= 0 ? parts.take(end + 1) : parts.take(3)).join(' ');
-    final query = (_sourceQuery?.trim().isNotEmpty ?? false) ? _sourceQuery! : fallback;
-    final uri = Uri.https('www.diningcode.com', '/list.dc', {'query': query});
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('다이닝코드 검색을 열 수 없습니다.')));
   }
 
   Future<void> _recommend() async {
@@ -331,11 +317,6 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
         ),
       ),
       const Divider(height: 12),
-      TextButton.icon(
-        onPressed: _openOriginalRank,
-        icon: const Icon(Icons.open_in_new, size: 17),
-        label: const Text('다이닝코드 원본 검색 열기'),
-      ),
       Padding(
         padding: const EdgeInsets.only(top: 6),
         child: SizedBox(

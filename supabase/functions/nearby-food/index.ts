@@ -266,7 +266,7 @@ async function originalOrder(db:ReturnType<typeof createClient>,placeId:string,a
   const endpoint=Deno.env.get("DININGCODE_ORDERED_FEED_URL");
   const key=Deno.env.get("DININGCODE_ORDERED_FEED_TOKEN");
   // Enable only with an authorized data provider; no assumed public API.
-  if(endpoint&&key&&query&&(!cached||Date.now()-Date.parse(cached.checked_at)>86400000)){
+  if(endpoint&&key&&query&&(!cached||!Array.isArray(cached.entries)||cached.entries.length<20||Date.now()-Date.parse(cached.checked_at)>86400000)){
     try{
       const url=new URL(endpoint);
       if(url.protocol!=="https:")throw Error("invalid_feed_url");
@@ -478,7 +478,7 @@ Deno.serve(async (req: Request) => {
     const ranked:Spot[] = [];
     // Resolve every source entry against nearby POIs. A missing coordinate does
     // not move later source positions up; radius remains a hard constraint.
-    const resolved=await Promise.all(entries.slice(0,20).map(async (entry,i)=>{
+    const resolveEntry = async (entry: OrderEntry, i: number): Promise<Spot|null> => {
       const names=entryNames(entry);
       const matching=all.filter(x=>names.includes(tidy(x.name)));
       let spot:Spot|undefined=matching.length===1?matching[0]:undefined;
@@ -495,8 +495,16 @@ Deno.serve(async (req: Request) => {
       if(!spot||spot.distance_m>RADIUS)return null;
       const hours=typeof entry.opening_hours==="string"&&entry.opening_hours.length<=200?entry.opening_hours:spot.opening_hours;
       return {...spot,source:"curated" as const,rank:i+1,score:Number.isFinite(entry.score)?entry.score!:spot.score,opening_hours:hours};
-    }));
-    for(const item of resolved)if(item&&!ranked.some(x=>isDuplicate(x,item)))ranked.push(item);
+    };
+    // Continue down the same source list until 20 in-radius unique matches.
+    for(let offset=0;offset<entries.length&&ranked.length<20;offset+=10){
+      const batch=entries.slice(offset,offset+10);
+      const resolved=await Promise.all(batch.map((entry,i)=>resolveEntry(entry,offset+i)));
+      for(const item of resolved){
+        if(item&&!ranked.some(x=>isDuplicate(x,item)))ranked.push(item);
+        if(ranked.length>=20)break;
+      }
+    }
     const fallback=all.filter(x=>(x.source==="curated"||x.source==="community")&&!ranked.some(r=>isDuplicate(r,x)))
       .map(x=>({...x,rank:null,score:null})).slice(0,20-ranked.length);
     const selected=[...ranked,...fallback];
@@ -504,7 +512,8 @@ Deno.serve(async (req: Request) => {
     return json({
       spots:selected, radius_m:RADIUS,max_results:20,scored_count:ranked.length,
       ordering:"diningcode_original_search_order",
-      source_status:entries.length>=20&&ranked.length===20?"ok":"partial",
+      source_status:ranked.length===20?"ok":"partial",
+      source_entry_count:entries.length,
       source_query:snapshot?.source_query??regionQuery(String(place.address||"")),
       source_url:snapshot?.source_url??null,
       source_checked_at:snapshot?.checked_at??null,
