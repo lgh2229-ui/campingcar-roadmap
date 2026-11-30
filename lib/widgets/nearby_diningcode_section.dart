@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/place.dart';
 import 'food_recommendation_form.dart';
+import 'activity_spot_review_sheet.dart';
 import '../utils/nearby_food_naver_link.dart';
 import '../utils/food_open_status.dart';
 import '../utils/nearby_food_ranking.dart';
@@ -131,6 +132,19 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
     }
   }
 
+  Future<void> _openReviews(_DiningSpot spot) async {
+    String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final key = normalize(spot.name) + '|' + normalize(spot.address);
+    if (spot.address.trim().isEmpty || key.length > 400) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('매장 주소를 확인할 수 없어 리뷰를 연결할 수 없습니다.')));
+      return;
+    }
+    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
+      useSafeArea: true, showDragHandle: true,
+      builder: (_) => ActivitySpotReviewSheet(placeId: widget.place.id,
+        activity: 'food', spotKey: key, spotName: spot.name));
+  }
+
   Future<void> _recommend() async {
     final submitted = await showModalBottomSheet<bool>(
       context: context,
@@ -224,11 +238,15 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
                 style: const TextStyle(fontSize: 12, height: 1.4),
               ),
               NearbyFoodHoursText(openingHours: spot.openingHours),
+              TextButton.icon(onPressed: () => _openReviews(spot),
+                icon: const Icon(Icons.star_border, size: 18),
+                label: const Text('리뷰·사진·별점'),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero)),
             ],
           ),
         ),
-        trailing: const Icon(Icons.open_in_new, size: 18),
-        onTap: () => _openSpot(spot),
+        trailing: IconButton(tooltip: '네이버지도', icon: const Icon(Icons.open_in_new, size: 18), onPressed: () => _openSpot(spot)),
+        onTap: () => _openReviews(spot),
       ),
     );
   }

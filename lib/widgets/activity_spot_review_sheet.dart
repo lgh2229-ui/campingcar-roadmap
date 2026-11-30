@@ -19,6 +19,11 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
   List<XFile> _photos = [];
   bool _loading = true, _composing = false, _saving = false, _isAdmin = false;
   String? _error;
+  int _rating = 0;
+  bool get _food => widget.activity == 'food';
+  List<Map<String, dynamic>> get _rated => _reviews.where((r) => r['is_hidden'] != true && r['rating'] is num).toList();
+  String get _average => _rated.isEmpty ? '별점 없음' : (_rated.fold<double>(0, (sum, r) => sum + (r['rating'] as num).toDouble()) / _rated.length).toStringAsFixed(1) + ' / 5';
+  bool get _hasMyReview => _reviews.any((r) => r['author_id'] == _db.auth.currentUser?.id);
   SupabaseClient get _db => Supabase.instance.client;
 
   @override void initState() { super.initState(); _loadAdminRole(); _reload(); }
@@ -43,10 +48,11 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
   Future<void> _reload() async {
     if (mounted) setState(() { _loading = true; _error = null; });
     try {
-      final rows = await _db.from('activity_spot_reviews')
-        .select('id,author_id,author_name,body,photo_urls,created_at,is_hidden')
-        .eq('place_id', widget.placeId).eq('activity', widget.activity)
-        .eq('spot_key', widget.spotKey).order('created_at', ascending: false);
+      var query = _db.from('activity_spot_reviews')
+        .select('id,author_id,author_name,body,photo_urls,created_at,is_hidden,rating')
+        .eq('activity', widget.activity).eq('spot_key', widget.spotKey);
+      if (!_food) query = query.eq('place_id', widget.placeId);
+      final rows = await query.order('created_at', ascending: false);
       if (mounted) setState(() {
         _reviews = (rows as List).map((row) => Map<String, dynamic>.from(row as Map)).toList();
         _loading = false;
@@ -73,6 +79,8 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
   Future<void> _submit() async {
     final body = _text.text.trim();
     if (_saving) return;
+    if (_food && (_rating < 1 || _rating > 5)) { _notice('별점을 선택해주세요.'); return; }
+    if (_food && _hasMyReview) { _notice('이미 작성한 리뷰가 있습니다. 기존 리뷰를 수정해주세요.'); return; }
     if (body.isEmpty) { _notice('다녀온 소감을 입력해주세요.'); return; }
     if (body.length > 500) { _notice('소감은 500자 이내로 작성해주세요.'); return; }
     final user = _db.auth.currentUser;
@@ -95,10 +103,11 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
         'place_id': widget.placeId, 'activity': widget.activity,
         'spot_key': widget.spotKey, 'spot_name': widget.spotName,
         'author_id': user.id, 'body': body, 'photo_urls': urls,
+        if (_food) 'rating': _rating,
       });
       if (!mounted) return;
       _text.clear();
-      setState(() { _photos = []; _composing = false; });
+      setState(() { _photos = []; _composing = false; _rating = 0; });
       await _reload();
       _notice('후기가 등록되었습니다.');
     } catch (e) {
@@ -161,11 +170,14 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
     if (user == null || user.id != review['author_id']) return;
     final original = (review['body'] ?? '').toString();
     final controller = TextEditingController(text: original);
+    int editedRating = (review['rating'] as num?)?.toInt() ?? 0;
     final updated = await showDialog<String>(
       context: context,
-      builder: (dialog) => AlertDialog(
+      builder: (dialog) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
         title: const Text('내 후기 수정'),
-        content: TextField(
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_food) _stars(editedRating, (value) => refresh(() => editedRating = value)),
+          TextField(
           controller: controller,
           autofocus: true,
           maxLength: 500,
@@ -174,7 +186,7 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
             hintText: '방문 소감을 수정해주세요.',
             border: OutlineInputBorder(),
           ),
-        ),
+        )]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('취소')),
           FilledButton(
@@ -186,18 +198,19 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
                 );
                 return;
               }
+              if (_food && editedRating == 0) return;
               Navigator.pop(dialog, value);
             },
             child: const Text('수정 완료'),
           ),
         ],
-      ),
+      )),
     );
     controller.dispose();
-    if (!mounted || updated == null || updated == original.trim()) return;
+    if (!mounted || updated == null || (updated == original.trim() && (!_food || editedRating == review['rating']))) return;
     try {
       final result = await _db.from('activity_spot_reviews')
-        .update({'body': updated})
+        .update({'body': updated, if (_food) 'rating': editedRating})
         .eq('id', review['id'].toString())
         .eq('author_id', user.id)
         .select('id');
@@ -219,6 +232,13 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
         Positioned(right: 2, top: 2, child: IconButton(
           icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx))),
       ]))));
+
+  Widget _stars(int value, ValueChanged<int>? onChanged) => Wrap(
+    children: List.generate(5, (i) => onChanged == null
+      ? Icon(i < value ? Icons.star : Icons.star_border, color: Colors.amber, size: 20)
+      : IconButton(tooltip: '${i + 1}점', onPressed: () => onChanged(i + 1),
+          icon: Icon(i < value ? Icons.star : Icons.star_border, color: Colors.amber))),
+  );
 
   Widget _reviewTile(Map<String, dynamic> review) {
     final scheme = Theme.of(context).colorScheme;
@@ -276,6 +296,7 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
               style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600))),
           ]),
         ),
+        if (_food && (!hidden || _isAdmin)) _stars((review['rating'] as num?)?.toInt() ?? 0, null),
         if (!hidden || _isAdmin)
           Text((review['body'] ?? '').toString(),
             style: const TextStyle(fontSize: 13.5, height: 1.5)),
@@ -300,6 +321,10 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
         borderRadius: BorderRadius.circular(14)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('방문 후기 작성', style: TextStyle(fontWeight: FontWeight.w800)),
+        if (_food) ...[
+          const Text('별점 (필수)'),
+          _stars(_rating, _saving ? null : (value) => setState(() => _rating = value)),
+        ],
         const SizedBox(height: 10),
         TextField(controller: _text, maxLength: 500, maxLines: 4,
           decoration: const InputDecoration(hintText: '직접 방문해 본 소감이나 이용 팁을 공유해주세요.',
@@ -320,7 +345,7 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
             icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
             label: Text('사진 추가 (' + _photos.length.toString() + '/3)')),
           TextButton(onPressed: _saving ? null : () => setState(() {
-            _composing = false; _photos = []; _text.clear();
+            _composing = false; _photos = []; _rating = 0; _text.clear();
           }), child: const Text('취소')),
           FilledButton.icon(onPressed: _saving ? null : _submit,
             icon: _saving ? const SizedBox(width: 15, height: 15,
@@ -344,7 +369,7 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(widget.spotName, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                Text('방문 후기 · ' +
+                Text((_food ? '회원 별점 ' + _average + ' · ' : '') + '방문 후기 · ' +
                   _reviews.where((r) => r['is_hidden'] != true).length.toString() + '건' +
                   (_isAdmin && _reviews.any((r) => r['is_hidden'] == true)
                     ? ' · 숨김 ' + _reviews.where((r) => r['is_hidden'] == true).length.toString() + '건'
@@ -357,7 +382,7 @@ class _ActivitySpotReviewSheetState extends State<ActivitySpotReviewSheet> {
           const Divider(height: 1),
           Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
             children: [
-              if (_db.auth.currentUser != null && !_composing)
+              if (_db.auth.currentUser != null && !_composing && (!_food || (!_loading && _error == null && !_hasMyReview)))
                 SizedBox(width: double.infinity, child: FilledButton.icon(
                   onPressed: () => setState(() => _composing = true),
                   icon: const Icon(Icons.edit_outlined, size: 18),
