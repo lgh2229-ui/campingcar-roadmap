@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import '../services/ad_consent_service.dart';
+
+/// Only the current, foreground route may own an ad. Let AdMob handle refresh;
+/// never implement a timer that generates artificial ad requests.
+class AdMobBanner extends StatefulWidget {
+  const AdMobBanner({super.key, this.footer = false});
+  final bool footer;
+  @override
+  State<AdMobBanner> createState() => _AdMobBannerState();
+}
+
+class _AdMobBannerState extends State<AdMobBanner> with WidgetsBindingObserver {
+  AppLifecycleState? _lifecycle;
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = WidgetsBinding.instance.lifecycleState;
+    WidgetsBinding.instance.addObserver(this);
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (mounted) setState(() => _lifecycle = state);
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    // Debug/widget tests never request live ads.
+    final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final foreground = _lifecycle == null || _lifecycle == AppLifecycleState.resumed;
+    if (!kReleaseMode || !foreground || !routeCurrent || keyboard ||
+        !TickerMode.of(context)) return const SizedBox.shrink();
+    return LayoutBuilder(builder: (context, constraints) {
+      final available = constraints.hasBoundedWidth
+          ? constraints.maxWidth : MediaQuery.sizeOf(context).width;
+      final width = (available - (widget.footer ? 16 : 0)).floor();
+      if (width < 200) return const SizedBox.shrink();
+      return _VisibleAd(key: ValueKey(width), width: width, footer: widget.footer);
+    });
+  }
+}
+
+class _VisibleAd extends StatefulWidget {
+  const _VisibleAd({super.key, required this.width, required this.footer});
+  final int width;
+  final bool footer;
+  @override
+  State<_VisibleAd> createState() => _VisibleAdState();
+}
+
+class _VisibleAdState extends State<_VisibleAd> {
+  static Future<InitializationStatus>? _sdk;
+  BannerAd? _ad;
+  Timer? _settle;
+  bool _loaded = false;
+  @override
+  void initState() {
+    super.initState();
+    // Avoid requests for routes immediately dismissed during navigation.
+    _settle = Timer(const Duration(milliseconds: 1000), _load);
+  }
+  Future<void> _load() async {
+    try {
+      final allowed = await RoadmapAdConsent.instance.initialize();
+      if (!mounted || !allowed) return;
+      // Re-check consent after any changes to privacy options.
+      if (!await ConsentInformation.instance.canRequestAds() || !mounted) return;
+      await (_sdk ??= MobileAds.instance.initialize());
+      if (!mounted) return;
+      final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(widget.width);
+      if (!mounted || size == null) return;
+      final ad = BannerAd(
+        adUnitId: 'ca-app-pub-4393751265116181/4592255152',
+        size: size,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          onAdLoaded: (ad) {
+            if (mounted && identical(_ad, ad)) setState(() => _loaded = true);
+          },
+          onAdFailedToLoad: (ad, error) {
+            if (!mounted || !identical(_ad, ad)) return;
+            setState(() { _ad = null; _loaded = false; });
+            ad.dispose();
+            debugPrint('AdMob error: ' + error.toString());
+          },
+        ),
+      );
+      _ad = ad;
+      await ad.load();
+    } catch (error) {
+      debugPrint('AdMob unavailable: ' + error.toString());
+    }
+  }
+  @override
+  void dispose() {
+    _settle?.cancel();
+    _ad?.dispose();
+    _ad = null;
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final ad = _ad;
+    if (!_loaded || ad == null) return const SizedBox.shrink();
+    final content = Center(child: SizedBox(
+      width: ad.size.width.toDouble(), height: ad.size.height.toDouble(),
+      child: AdWidget(ad: ad),
+    ));
+    if (!widget.footer) return content;
+    // Reserve real space, not a floating overlay near user controls.
+    return SafeArea(top: false, child: Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 8), child: content,
+    ));
+  }
+}
