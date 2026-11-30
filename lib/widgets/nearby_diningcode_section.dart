@@ -283,18 +283,22 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
             final rows = snapshot.data ?? const <_DiningSpot>[];
             if (rows.isEmpty) {
               return const Center(child: Text(
-                '반경 1km 내 검색된 맛집이 없습니다.',
+                '반경 1.5km 내 확인된 맛집 순위가 없습니다.',
               ));
             }
             final scored = rows.where((item) => item.score != null).toList();
-            final other = rows.where((item) => item.score == null).toList();
+            final other = rows.where((item) => item.score == null && item.source == 'community').toList();
             final muted = Theme.of(context).colorScheme.onSurfaceVariant;
             return ListView(
               children: [
+                if (scored.length < 20) Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                  child: Text('확인된 맛집 ${scored.length}곳 · 미확인 매장은 순위에 포함하지 않습니다.', style: TextStyle(fontSize: 12, color: muted)),
+                ),
                 if (scored.isNotEmpty) ...[
                   const Padding(
                     padding: EdgeInsets.fromLTRB(8, 5, 8, 8),
-                    child: Text('맛집 점수가 확인된 곳 · 점수 높은 순',
+                    child: Text('다이닝코드 확인 점수 순 · 최대 20곳',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
                   ...scored.map(_spotTile),
@@ -302,7 +306,7 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
                 if (other.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 15, 8, 8),
-                    child: Text('그 밖의 주변 음식점 · 거리순 (맛집 순위 아님)',
+                    child: Text('관리자 승인 회원 추천 · 맛집 순위와 별도',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                         color: muted)),
                   ),

@@ -8,7 +8,7 @@ const headers = {
 const json = (value: unknown, status = 200) => new Response(
   JSON.stringify(value), { status, headers },
 );
-const RADIUS = 1000;
+const RADIUS = 1500;
 const EARTH = 6371000;
 const distance = (a: number, b: number, c: number, d: number) => {
   const rad = (x: number) => x * Math.PI / 180;
@@ -114,9 +114,9 @@ async function osmDiscover(lat: number, lon: number): Promise<{
   spots: Spot[]; provider_available: boolean;
 }> {
   const query = '[out:json][timeout:8];('
-    + 'nwr(around:1000,' + lat + ',' + lon
+    + 'nwr(around:1500,' + lat + ',' + lon
     + ')["amenity"~"^(restaurant|cafe|fast_food|food_court)$"];'
-    + 'nwr(around:1000,' + lat + ',' + lon
+    + 'nwr(around:1500,' + lat + ',' + lon
     + ')["shop"~"^(bakery|pastry)$"];'
     + ');out center tags;';
   const sites = [
@@ -210,7 +210,7 @@ function ktoWeeklyHours(raw:unknown,closed:unknown):string|null{
   return dayCodes.filter((_,i)=>i!==d).join(",")+" "+hours+"; "+dayCodes[d]+" off";
 }
 async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,spots:Spot[],known:Map<string,HourRow>){
-  const missing=spots.filter(x=>!x.opening_hours&&!known.has(hoursKey(x)));
+  const missing=spots.filter(x=>!x.opening_hours&&!known.get(hoursKey(x))?.opening_hours);
   if(!missing.length||!Deno.env.get("KTO_TOUR_API_KEY"))return;
   // A unique per-place, per-week marker limits public API quota use and
   // concurrent requests; no paid AI or external text generation.
@@ -229,7 +229,7 @@ async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,
     const list=rows.filter(r=>tidy(String(r.title??""))===tidy(spot.name)&&
       distance(spot.latitude,spot.longitude,Number(r.mapy),Number(r.mapx))<100);
     return list.length===1&&/^\d+$/.test(String(list[0].contentid))?[{spot,id:String(list[0].contentid)}]:[];
-  }).slice(0,8);
+  }).slice(0,20);
   await Promise.all(matches.map(async({spot,id})=>{
     try{
       const d=(await ktoFoodCall("detailIntro2",{contentId:id,contentTypeId:"39"}))[0];
@@ -299,6 +299,8 @@ Deno.serve(async (req: Request) => {
       return json({ error: "place_not_found" }, 404);
     }
     const lat = Number(place.latitude), lon = Number(place.longitude);
+    const latDelta = RADIUS / 110000;
+    const lonDelta = RADIUS / (110000 * Math.max(0.1, Math.cos(lat * Math.PI / 180)));
     const mode = String(body.mode || "list");
     if (mode === "lookup") {
       const query = String(body.query ?? "").trim().slice(0, 80);
@@ -309,7 +311,7 @@ Deno.serve(async (req: Request) => {
         const url = new URL("https://dapi.kakao.com/v2/local/search/keyword.json");
         url.search = new URLSearchParams({
           query, x: String(lon), y: String(lat),
-          radius: "1000", size: "15", sort: "distance",
+          radius: String(RADIUS), size: "15", sort: "distance",
         }).toString();
         const data = await kakaoQuery(kakao, url);
         if (data) {
@@ -344,7 +346,7 @@ Deno.serve(async (req: Request) => {
       Array.isArray(cached.results) &&
       // Invalidate v2 cached spots once to fetch actual OSM business hours.
       cached.results.every((item: Spot) =>
-        Object.prototype.hasOwnProperty.call(item, "opening_hours"));
+        Object.prototype.hasOwnProperty.call(item, "opening_hours") && (item as Spot & { search_radius_m?: number }).search_radius_m === RADIUS);
     let discovered: Spot[] = isFresh ? cached.results as Spot[] : [];
     let providerAvailable = Boolean(kakao);
     if (!isFresh) {
@@ -370,7 +372,7 @@ Deno.serve(async (req: Request) => {
         const now = Date.now();
         await adminDb.from("nearby_food_cache").upsert({
           place_id: placeId, latitude: lat, longitude: lon,
-          results: discovered, fetched_at: new Date(now).toISOString(),
+          results: discovered.map(item => ({...item, search_radius_m: RADIUS})), fetched_at: new Date(now).toISOString(),
           expires_at: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
         });
       } else if (Array.isArray(cached?.results)) {
@@ -385,8 +387,8 @@ Deno.serve(async (req: Request) => {
       .from("diningcode_restaurants")
       .select("name,category,address,latitude,longitude,diningcode_score,diningcode_url,opening_hours,hours_source_url,hours_checked_at")
       .eq("active", true)
-      .gte("latitude", lat - 0.01).lte("latitude", lat + 0.01)
-      .gte("longitude", lon - 0.012).lte("longitude", lon + 0.012)
+      .gte("latitude", lat - latDelta).lte("latitude", lat + latDelta)
+      .gte("longitude", lon - lonDelta).lte("longitude", lon + lonDelta)
       .limit(100);
     if (ratedErr) console.warn("verified_food_lookup", ratedErr.message);
     const scored: Spot[] = (rated || []).map((r) => ({
@@ -404,8 +406,8 @@ Deno.serve(async (req: Request) => {
       .from("food_recommendations")
       .select("name,category,address,latitude,longitude,comment")
       .eq("status", "approved")
-      .gte("latitude", lat - 0.01).lte("latitude", lat + 0.01)
-      .gte("longitude", lon - 0.012).lte("longitude", lon + 0.012)
+      .gte("latitude", lat - latDelta).lte("latitude", lat + latDelta)
+      .gte("longitude", lon - lonDelta).lte("longitude", lon + lonDelta)
       .limit(100);
     if (recError) console.warn("approved_food_lookup", recError.message);
     const community: Spot[] = (recommendations || []).map((r) => ({
@@ -445,7 +447,10 @@ Deno.serve(async (req: Request) => {
     // restaurant scores. Other nearby businesses are a separate distance
     // listing and must NEVER be presented as the top-ranked restaurants.
     let scoredPosition = 0;
-    const selected=all.slice(0,20);
+    const ranked = all.filter(r => r.score != null && r.source === 'curated').slice(0,20);
+    // Never fill a verified restaurant ranking with unscored distance results.
+    const approved = all.filter(r => r.score == null && r.source === 'community').slice(0,20 - ranked.length);
+    const selected = [...ranked, ...approved];
     try { await enrichHours(adminDb,placeId,selected); } catch(e) { console.warn("food_hours_enrichment",String(e)); }
     const top = selected.map((r) => ({
       ...r,
@@ -454,8 +459,8 @@ Deno.serve(async (req: Request) => {
     return json({
       spots: top, radius_m: RADIUS, max_results: 20,
       scored_count: scoredPosition,
-      ordering: "verified_score_then_distance",
-      source_status: providerAvailable || scored.length ? "ok" : "partial",
+      ordering: "verified_score_only_plus_separate_approved",
+      source_status: ranked.length >= 20 ? "ok" : "partial",
       cache_hit: Boolean(isFresh),
     });
   } catch (e) {

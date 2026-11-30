@@ -207,7 +207,7 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
                 )),
               ]),
               const SizedBox(height: 6),
-              const Text('반경 1km · 자동 검색 · 점수 확인 매장 우선 · 최대 20곳',
+              const Text('반경 1.5km · 확인된 맛집 점수 순 · 최대 20곳',
                 style: TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
               Expanded(child: NearbyDiningCodeSection(
@@ -334,7 +334,7 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
         placeCampingAccessNeedsConfirmation(p);
     final uncertain = listed && !active;
     final display = activity && service == '주변맛집'
-        ? '반경 1km · 자동 검색'
+        ? '반경 1.5km · 자동 검색'
         : activity && foundCount > 0
         ? '주변 $foundCount곳 확인'
         : !listed
@@ -870,7 +870,7 @@ class _PlaceDetailSheetState extends State<PlaceDetailSheet> {
             label: Text(showAllActivities ? '접기' : '활동 더 보기'),
           ),
         ),
-        Text('관광·레저는 반경 3km, 주변맛집은 반경 1km 이내를 확인할 수 있습니다.', style: TextStyle(fontSize: 12, color: muted)),
+        Text('관광·레저는 반경 3km, 주변맛집은 반경 1.5km 이내를 확인할 수 있습니다.', style: TextStyle(fontSize: 12, color: muted)),
         Text('현장 이용 가능 여부, 허가, 운영시간 및 요금은 방문 전 확인하세요.',
             style: TextStyle(fontSize: 12, height: 1.4, color: muted)),
          if (!p.isApproved) ...[
