@@ -4,6 +4,7 @@ import '../models/place.dart';
 import '../repositories/supabase_repository.dart';
 import 'admin_home_screen.dart';
 import 'food_recommendation_admin_screen.dart';
+import 'reward_admin_screen.dart';
 
 /// Permanent admin notification history. Reading never deletes an event.
 class AdminNotificationLogScreen extends StatefulWidget {
@@ -65,6 +66,12 @@ class _AdminNotificationLogScreenState extends State<AdminNotificationLogScreen>
           if (mounted) await load();
           return;
         }
+      }
+      if (kind == 'reward_review' && id.isNotEmpty) {
+        if (!mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RewardAdminScreen(requestId: id)));
+        if (mounted) await load();
+        return;
       }
       if (kind == 'food_recommendation' && id.isNotEmpty) {
         if (!mounted) return;

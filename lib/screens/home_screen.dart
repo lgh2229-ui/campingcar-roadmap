@@ -26,6 +26,7 @@ import '../repositories/app_data_repository.dart';
 import '../repositories/auth_repository.dart';
 import '../widgets/place_detail_sheet.dart';
 import '../widgets/member_activity_card.dart';
+import 'member_reward_screen.dart';
 import '../widgets/price_thousands_formatter.dart';
 import '../widgets/recreation_picker.dart';
 import '../widgets/activity_insight_sheet.dart';
@@ -915,6 +916,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Card(child: ListTile(leading: const Icon(Icons.person), title: Text(widget.user.displayName), subtitle: Text('아이디 ${widget.user.userId}\n${widget.user.phone}${widget.user.phoneVerified ? ' · 인증완료' : ''}', maxLines: 2))),
           const SizedBox(height: 12),
           MemberActivityCard(active: tab == 3),
+          MemberRewardCard(active: tab == 3),
           const SizedBox(height: 12),
           FilledButton.tonal(onPressed: _passwordGate, child: const Text('개인정보 변경')),
           const SizedBox(height: 8),
