@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dining_screenshot_lab.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FoodRecommendationAdminScreen extends StatefulWidget {
@@ -80,7 +81,7 @@ class _FoodRecommendationAdminScreenState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('맛집 추천 승인')),
+    appBar: AppBar(title: const Text('맛집 추천 승인'), actions:[IconButton(tooltip:'맛집 화면 인식 시험',icon:const Icon(Icons.document_scanner_outlined),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const DiningScreenshotLab())))]),
     body: Column(
       children: [
         if (widget.recommendationId == null) Padding(

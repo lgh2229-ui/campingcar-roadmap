@@ -118,4 +118,10 @@ for gradle_name in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
         if marker in g and "storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')" not in g:
             signing = '''    signingConfigs {\n        debug {\n            storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')\n            storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n    }\n\n'''
             g = g.replace(marker, signing + marker, 1)
+    # Bundled Korean OCR.
+    if 'google_mlkit_text_recognition:' in Path('pubspec.yaml').read_text(encoding='utf-8') and 'com.google.mlkit:text-recognition-korean:' not in g:
+        if gradle_name.endswith('.kts'):
+            g += '\ndependencies {\n    implementation("com.google.mlkit:text-recognition-korean:16.0.1")\n}\n'
+        else:
+            g += "\ndependencies {\n    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'\n}\n"
     gp.write_text(g, encoding='utf-8')
