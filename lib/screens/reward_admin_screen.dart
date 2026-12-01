@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'member_reward_screen.dart';
+import 'npay_exchange_screen.dart';
 import '../utils/reward_level_order.dart';
 
 class RewardAdminScreen extends StatefulWidget{
@@ -127,6 +128,7 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
   }finally{search.dispose();amount.dispose();reason.dispose();}
  }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('포인트 지급 관리'),actions:[IconButton(onPressed:settings,icon:const Icon(Icons.settings),tooltip:'예산 설정'),IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:Column(children:[
+  Padding(padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),child:SizedBox(width:double.infinity,child:FilledButton.tonalIcon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const NpayExchangeScreen(admin:true))),icon:const Icon(Icons.swap_horiz),label:const Text('네이버페이 전환 신청 관리')))),
   ListTile(title:Text(cfg['enabled']==true?'지급 활성화':'지급 중지'),subtitle:Text('레벨별 월 한도 · 전체 월 ${rewardNumber(cfg['monthly_budget'])}P'),trailing:TextButton(onPressed:debit,child:const Text('회원 차감'))),
   SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('지급 대기 (${rows.where((q)=>q['status']=='pending').length})')),const ButtonSegment(value:true,label:Text('처리 완료'))],selected:{showDone},onSelectionChanged:(v)=>setState(()=>showDone=v.first)),
   if(busy)const LinearProgressIndicator(),if(error!=null)Text(error!),

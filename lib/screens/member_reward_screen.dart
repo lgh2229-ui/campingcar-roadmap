@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'npay_exchange_screen.dart';
 
 String rewardNumber(dynamic value) => (int.tryParse('$value') ?? 0).toString().replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 String rewardDate(dynamic value) => DateTime.tryParse('$value')?.toLocal().toString().substring(0,16) ?? '';
@@ -32,6 +33,10 @@ class _MemberRewardCardState extends State<MemberRewardCard> {
           await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const MemberRewardHistoryScreen()));
           if(mounted)setState(()=>data=load());
         },icon:const Icon(Icons.receipt_long),label:const Text('포인트 지급·차감 내역')),
+        FilledButton.icon(onPressed:()async{
+          await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const NpayExchangeScreen()));
+          if(mounted)setState(()=>data=load());
+        },icon:const Icon(Icons.swap_horiz),label:const Text('네이버페이 포인트로 전환하기')),
       ]);
     })));
 }
@@ -79,6 +84,8 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
       Text('이번 달 적립 ${rewardNumber(balance['month_earned'])} / ${rewardNumber(balance['monthly_cap'])}P'),
       if(balance['enabled']==false)const Text('현재 포인트 지급 기능이 중지되어 있습니다.'),
       const Text('장소 및 리뷰 등록 횟수에는 제한이 없습니다.'),
+      const SizedBox(height:8),
+      FilledButton.icon(onPressed:()async{await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>const NpayExchangeScreen()));if(mounted)await load();},icon:const Icon(Icons.swap_horiz),label:const Text('네이버페이 포인트로 전환하기')),
     ]))),
     const SizedBox(height:16),const Text('지급·차감 내역',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     if(entries.isEmpty&&!loading)const ListTile(title:Text('아직 지급·차감 내역이 없습니다.')),

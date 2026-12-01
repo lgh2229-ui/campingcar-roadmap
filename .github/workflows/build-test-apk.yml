@@ -28,6 +28,7 @@ on:
       - lib/widgets/roadmap_naver_map.dart
       - lib/screens/home_screen.dart
       - lib/screens/admin_revenue_screen.dart
+      - lib/screens/npay_exchange_screen.dart
       - lib/screens/member_reward_screen.dart
       - lib/screens/reward_admin_screen.dart
       - lib/widgets/member_activity_card.dart
@@ -182,7 +183,7 @@ jobs:
         id: upload_apk
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-test-apk-1.9.79-173
+          name: campingcar-roadmap-test-apk-1.9.80-174
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
