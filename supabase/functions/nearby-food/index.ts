@@ -384,7 +384,7 @@ Deno.serve(async (req: Request) => {
       cached.results.every((item: Spot) =>
         Object.prototype.hasOwnProperty.call(item, "opening_hours") && (item as Spot & { search_radius_m?: number }).search_radius_m === RADIUS);
     let discovered: Spot[] = isFresh ? cached.results as Spot[] : [];
-    let providerAvailable = Boolean(kakao);
+    let providerAvailable = Boolean(isFresh);
     if (!isFresh) {
       const kakaoFound = kakao
         ? await discover(kakao, lat, lon)
@@ -409,9 +409,11 @@ Deno.serve(async (req: Request) => {
         await adminDb.from("nearby_food_cache").upsert({
           place_id: placeId, latitude: lat, longitude: lon,
           results: discovered.map(item => ({...item, search_radius_m: RADIUS})), fetched_at: new Date(now).toISOString(),
-          expires_at: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          expires_at: new Date(now + (discovered.length===0?15*60*1000:7*24*60*60*1000)).toISOString(),
         });
-      } else if (Array.isArray(cached?.results)) {
+      } else if (Array.isArray(cached?.results) &&
+        Math.abs(Number(cached.latitude)-lat)<0.000001 &&
+        Math.abs(Number(cached.longitude)-lon)<0.000001) {
         discovered = cached.results as Spot[];
       }
     }
@@ -460,6 +462,9 @@ Deno.serve(async (req: Request) => {
     // Curated scores take precedence. A community-approved business is next,
     // then location-discovered spots, with no invented review scores.
     for (const source of [scored, community, discovered]) for (const item of source) {
+      // Recalculate for this place, including older cached entries.
+      if(!Number.isFinite(item.latitude)||!Number.isFinite(item.longitude))continue;
+      item.distance_m=Math.round(distance(lat,lon,item.latitude,item.longitude));
       if (item.distance_m > RADIUS) continue;
       const matching = all.find((r) => isDuplicate(r, item));
       if (matching) {
@@ -505,14 +510,25 @@ Deno.serve(async (req: Request) => {
         if(ranked.length>=20)break;
       }
     }
-    const fallback=all.filter(x=>(x.source==="curated"||x.source==="community")&&!ranked.some(r=>isDuplicate(r,x)))
+    // Keep verified DiningCode positions intact. Discovery results are
+    // clearly unranked, never relabelled as DiningCode recommendations.
+    const fallback=all.filter(x=>!ranked.some(r=>isDuplicate(r,x)))
+      .sort((a,b)=>{
+        const priority=(x:Spot)=>x.source==="community"?0:x.source==="curated"?1:2;
+        return priority(a)-priority(b)||a.distance_m-b.distance_m||a.name.localeCompare(b.name,"ko");
+      })
       .map(x=>({...x,rank:null,score:null})).slice(0,20-ranked.length);
     const selected=[...ranked,...fallback];
+    if(selected.length===0 && (!providerAvailable || ratedErr || recError))
+      return json({error:"nearby_search_unavailable"},503);
     try { await enrichHours(adminDb,placeId,selected); } catch(e) { console.warn("food_hours_enrichment",String(e)); }
     return json({
       spots:selected, radius_m:RADIUS,max_results:20,scored_count:ranked.length,
       ordering:"diningcode_original_search_order",
-      source_status:ranked.length===20?"ok":"partial",
+      source_status:ranked.length===20?"ok":ranked.length>0?"partial":entries.length>0?"unmatched":"unavailable",
+      discovered_count:discovered.length,
+      unranked_count:fallback.length,
+      discovery_status:providerAvailable?"ok":discovered.length?"cached":"unavailable",
       source_entry_count:entries.length,
       source_query:snapshot?.source_query??regionQuery(String(place.address||"")),
       source_url:snapshot?.source_url??null,
