@@ -145,7 +145,7 @@ jobs:
         id: upload_aab
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-play-aab-1.9.77-171
+          name: campingcar-roadmap-play-aab-1.9.78-172
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14

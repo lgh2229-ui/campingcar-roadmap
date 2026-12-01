@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'member_reward_screen.dart';
+import '../utils/reward_level_order.dart';
 
 class RewardAdminScreen extends StatefulWidget{
  const RewardAdminScreen({super.key,this.requestId});
@@ -17,9 +18,9 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
  Future<void> load()async{
   if(mounted)setState(()=>busy=true);
   try{
-   final a=await Future.wait<dynamic>(<Future<dynamic>>[db.from('roadmap_reward_requests').select().order('created_at',ascending:false).limit(500),db.from('roadmap_reward_settings').select().single(),db.from('roadmap_reward_levels').select().order('level_no')]);
+   final a=await Future.wait<dynamic>(<Future<dynamic>>[db.from('roadmap_reward_requests').select().order('created_at',ascending:false).limit(500),db.from('roadmap_reward_settings').select().single(),db.from('roadmap_reward_levels').select().order('level_no',ascending:true)]);
    if(!mounted)return;
-   setState((){rows=List<Map<String,dynamic>>.from(a[0] as List);cfg=Map<String,dynamic>.from(a[1] as Map);levels=List<Map<String,dynamic>>.from(a[2] as List);error=null;});
+   setState((){rows=List<Map<String,dynamic>>.from(a[0] as List);cfg=Map<String,dynamic>.from(a[1] as Map);levels=orderedRewardLevels(a[2] as List);error=null;});
    if(!opened&&widget.requestId!=null){opened=true;final q=await db.from('roadmap_reward_requests').select().eq('id',widget.requestId!).maybeSingle();if(mounted&&q!=null)await detail(Map<String,dynamic>.from(q));}
   }catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
  }
@@ -39,9 +40,9 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
     const Text('장소·업체 승인 10 XP · 사진 리뷰 승인 1 XP\n리뷰 지급 10P · 관리자 확인 필수'),
     for(var i=0;i<6;i++)...[
       const Divider(),
-      Text('Lv.${i+1} ${levels[i]['level_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+      Text('Lv.${levels[i]['level_no']} ${levels[i]['level_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),
       Row(children:[
-        Expanded(child:TextField(controller:xp[i],enabled:i!=0,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'승급 XP'))),
+        Expanded(child:TextField(controller:xp[i],enabled:levels[i]['level_no']!=1,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'승급 XP'))),
         const SizedBox(width:12),
         Expanded(child:TextField(controller:caps[i],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'월 한도 P'))),
       ]),

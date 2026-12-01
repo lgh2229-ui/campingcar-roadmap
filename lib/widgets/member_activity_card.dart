@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/reward_level_order.dart';
 
 /// Preview of contribution levels; no redeemable points are issued here.
 class MemberActivityCard extends StatefulWidget {
@@ -23,9 +24,9 @@ class _MemberActivityCardState extends State<MemberActivityCard> {
     RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
   Future<List<Map<String,dynamic>>> _conditions() async {
     final rows = await Supabase.instance.client.from('roadmap_reward_levels')
-      .select('level_no,level_name,min_xp,monthly_cap').order('level_no')
+      .select('level_no,level_name,min_xp,monthly_cap').order('level_no',ascending:true)
       .timeout(const Duration(seconds: 15));
-    return List<Map<String,dynamic>>.from(rows);
+    return orderedRewardLevels(rows);
   }
   Future<void> _showHelp(Map<String,dynamic> member) async {
     final conditions = _conditions();
