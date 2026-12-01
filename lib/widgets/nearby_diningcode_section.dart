@@ -88,7 +88,7 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
     final response = await Supabase.instance.client.functions.invoke(
       'nearby-food',
       body: {'mode': 'list', 'place_id': widget.place.id},
-    );
+    ).timeout(const Duration(seconds: 45));
     final data = response.data;
     if (data is! Map || data['error'] != null || data['spots'] is! List) {
       throw StateError('주변맛집 조회 실패');
@@ -183,6 +183,8 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
       spot.category, spot.distanceM.toString() + 'm',
       if (spot.score != null) '점수 ' + spot.score.toString() + '점',
       if (spot.source == 'community') '회원 추천',
+      if (spot.rank == null && spot.source == 'kakao') '카카오 장소 검색',
+      if (spot.rank == null && spot.source == 'osm') 'OpenStreetMap',
     ].join(' · ');
     return Card(
       elevation: 0,
@@ -280,9 +282,11 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
             ));
             final rows = snapshot.data ?? const <_DiningSpot>[];
             if (rows.isEmpty) {
-              return const Center(child: Text(
-                '반경 1.5km 내 확인된 맛집 순위가 없습니다.',
-              ));
+              return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('반경 1.5km 내 조회된 음식점·카페가 없습니다.'),
+                TextButton.icon(onPressed: () => setState(() => result = _fetch()),
+                  icon: const Icon(Icons.refresh), label: const Text('다시 검색')),
+              ]));
             }
             final scored = rows.where((item) => item.rank != null).toList()
               ..sort((a,b) => a.rank!.compareTo(b.rank!));
@@ -292,7 +296,9 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
               children: [
                 if (scored.length < 20) Padding(
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                  child: Text('확인된 맛집 ${scored.length}곳 · 미확인 매장은 순위에 포함하지 않습니다.', style: TextStyle(fontSize: 12, color: muted)),
+                  child: Text(scored.isEmpty
+                    ? '다이닝코드 원본 순위를 확인하지 못했습니다. 아래는 실제 주변 검색 결과입니다.'
+                    : '다이닝코드 원본 순위 ${scored.length}곳 · 나머지는 순위 미확인 매장입니다.', style: TextStyle(fontSize: 12, color: muted)),
                 ),
                 if (scored.isNotEmpty) ...[
                   const Padding(
@@ -305,7 +311,7 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
                 if (other.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 15, 8, 8),
-                    child: Text('순위 미확인 매장·회원 추천 (순위 아님)',
+                    child: Text('주변 음식점·카페 및 회원 추천 (순위 아님)',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                         color: muted)),
                   ),
