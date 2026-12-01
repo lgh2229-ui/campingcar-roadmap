@@ -55,12 +55,13 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
         db.from('roadmap_reward_ledger').select().eq('user_id',uid).order('id',ascending:false).range(offset,offset+99),
         db.from('roadmap_reward_requests').select('id,title,status,reason,created_at').eq('user_id',uid).order('created_at',ascending:false).limit(100),
         db.from('roadmap_reward_settings').select().single(),
+        db.rpc('roadmap_member_level'),
       ]).timeout(const Duration(seconds: 15));
       if(!mounted)return;
       final rows=List<Map<String,dynamic>>.from(a[1] as List);
       final cfg=Map<String,dynamic>.from(a[3] as Map);
       setState(() {
-        balance={...Map<String,dynamic>.from((a[0] as List).first as Map),...cfg};
+        balance={...Map<String,dynamic>.from((a[0] as List).first as Map),...cfg,...Map<String,dynamic>.from((a[4] as List).first as Map)};
         entries=next?[...entries,...rows]:rows;
         requests=List<Map<String,dynamic>>.from(a[2] as List);
         more=rows.length==100;
@@ -75,7 +76,7 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
     Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('사용 가능 포인트'),Text('${rewardNumber(balance['balance'])} P',style:Theme.of(context).textTheme.headlineMedium),
       Text('총 지급 ${rewardNumber(balance['earned'])}P · 총 차감 ${rewardNumber(balance['spent'])}P'),
-      Text('이번 달 적립 ${rewardNumber(balance['month_earned'])} / ${rewardNumber(balance['monthly_member_cap'])}P'),
+      Text('이번 달 적립 ${rewardNumber(balance['month_earned'])} / ${rewardNumber(balance['monthly_cap'])}P'),
       if(balance['enabled']==false)const Text('현재 포인트 지급 기능이 중지되어 있습니다.'),
       const Text('장소 및 리뷰 등록 횟수에는 제한이 없습니다.'),
     ]))),
@@ -84,6 +85,6 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
     for(final e in entries)ListTile(title:Text('${e['reason']}'),subtitle:Text(rewardDate(e['created_at'])),trailing:Text('${(e['delta'] as num)>0?'+':''}${rewardNumber(e['delta'])}P',style:TextStyle(fontWeight:FontWeight.bold,color:(e['delta'] as num)>0?Colors.green:Theme.of(context).colorScheme.error))),
     if(more&&entries.isNotEmpty)TextButton(onPressed:loading?null:()=>load(next:true),child:const Text('이전 내역 더 보기')),
     const Divider(),const Text('사진 리뷰 심사 내역 (최근 100건)',style:TextStyle(fontWeight:FontWeight.bold)),
-    for(final q in requests)ListTile(title:Text('${q['title']}'),subtitle:Text('${rewardDate(q['created_at'])}\n${q['reason']??''}'),trailing:Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급':'검토 대기')),
+    for(final q in requests)ListTile(title:Text('${q['title']}'),subtitle:Text('${rewardDate(q['created_at'])}\n${q['reason']??''}'),trailing:Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급':q['status']=='approved_no_points'?'활동 인정':'검토 대기')),
   ])));
 }

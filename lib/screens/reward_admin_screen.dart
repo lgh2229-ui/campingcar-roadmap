@@ -12,36 +12,53 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
  final db=Supabase.instance.client;
  List<Map<String,dynamic>> rows=[];
  Map<String,dynamic> cfg={};
+ List<Map<String,dynamic>> levels=[];
  bool busy=true,showDone=false,opened=false;String? error;
  Future<void> load()async{
   if(mounted)setState(()=>busy=true);
   try{
-   final a=await Future.wait([db.from('roadmap_reward_requests').select().order('created_at',ascending:false).limit(500),db.from('roadmap_reward_settings').select().single()]);
+   final a=await Future.wait<dynamic>(<Future<dynamic>>[db.from('roadmap_reward_requests').select().order('created_at',ascending:false).limit(500),db.from('roadmap_reward_settings').select().single(),db.from('roadmap_reward_levels').select().order('level_no')]);
    if(!mounted)return;
-   setState((){rows=List<Map<String,dynamic>>.from(a[0] as List);cfg=Map<String,dynamic>.from(a[1] as Map);error=null;});
+   setState((){rows=List<Map<String,dynamic>>.from(a[0] as List);cfg=Map<String,dynamic>.from(a[1] as Map);levels=List<Map<String,dynamic>>.from(a[2] as List);error=null;});
    if(!opened&&widget.requestId!=null){opened=true;final q=await db.from('roadmap_reward_requests').select().eq('id',widget.requestId!).maybeSingle();if(mounted&&q!=null)await detail(Map<String,dynamic>.from(q));}
   }catch(e){if(mounted)setState(()=>error='$e');}finally{if(mounted)setState(()=>busy=false);}
  }
  @override void initState(){super.initState();load();}
  void msg(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  Future<void> settings()async{
-  final cap=TextEditingController(text:'${cfg['monthly_member_cap']??3000}'),budget=TextEditingController(text:'${cfg['monthly_budget']??30000}');
+  if(levels.length!=6){msg('레벨 설정을 불러온 후 다시 시도하세요.');return;}
+  final caps=levels.map((l)=>TextEditingController(text:'${l['monthly_cap']}')).toList();
+  final xp=levels.map((l)=>TextEditingController(text:'${l['min_xp']}')).toList();
+  final budget=TextEditingController(text:'${cfg['monthly_budget']??30000}');
   bool enabled=cfg['enabled']==true;
   try{
-   final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('포인트 예산 설정'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+   final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('레벨별 포인트 설정'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     SwitchListTile(value:enabled,onChanged:(v)=>setS(()=>enabled=v),title:const Text('포인트 지급 활성화')),
-    TextField(controller:cap,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'회원별 월 한도 (P)')),
     TextField(controller:budget,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'전체 월 예산 (P)')),
-    const Text('리뷰 10P · 관리자 지급 버튼 필수'),
-   ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('저장'))])));
+    const SizedBox(height:12),
+    const Text('장소·업체 승인 10 XP · 사진 리뷰 승인 1 XP\n리뷰 지급 10P · 관리자 확인 필수'),
+    for(var i=0;i<6;i++)...[
+      const Divider(),
+      Text('Lv.${i+1} ${levels[i]['level_name']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+      Row(children:[
+        Expanded(child:TextField(controller:xp[i],enabled:i!=0,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'승급 XP'))),
+        const SizedBox(width:12),
+        Expanded(child:TextField(controller:caps[i],keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'월 한도 P'))),
+      ]),
+    ],
+   ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('저장'))])));
    if(ok!=true)return;
-   final c=int.tryParse(cap.text),b=int.tryParse(budget.text);
-   if(c==null||b==null||c<0||b<0){msg('한도를 정확하게 입력하세요.');return;}
-   await db.rpc('roadmap_reward_configure',params:{'p_enabled':enabled,'p_member_cap':c,'p_budget':b});await load();msg('저장되었습니다.');
-  }catch(e){msg('설정 실패: $e');}finally{cap.dispose();budget.dispose();}
+   final c=caps.map((x)=>int.tryParse(x.text)).toList(),t=xp.map((x)=>int.tryParse(x.text)).toList(),b=int.tryParse(budget.text);
+   if(c.any((x)=>x==null||x<0)||t.any((x)=>x==null||x<0)||b==null||b<0){msg('점수와 한도를 정확하게 입력하세요.');return;}
+   await db.rpc('roadmap_reward_configure_levels',params:{'p_enabled':enabled,'p_budget':b,'p_caps':c.cast<int>(),'p_thresholds':t.cast<int>()});await load();msg('저장되었습니다.');
+  }catch(e){msg('설정 실패: $e');}finally{for(final c in [...caps,...xp,budget]){c.dispose();}}
  }
  Future<void> detail(Map<String,dynamic> q)async{
   final author=await db.from('profiles').select('nickname,username').eq('id',q['user_id']).maybeSingle();
+  final memberLevels=await db.rpc('roadmap_member_level',params:{'p_user':q['user_id']}) as List;
+  final memberLevel=Map<String,dynamic>.from(memberLevels.first as Map);
+  final memberBalances=await db.rpc('roadmap_reward_balance',params:{'p_user':q['user_id']}) as List;
+  final memberBalance=Map<String,dynamic>.from(memberBalances.first as Map);
   if(!mounted)return;
   final name='${author?['nickname']??author?['username']??'회원'}';
   bool working=false;
@@ -50,9 +67,10 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
    final changed=await showModalBottomSheet<bool>(context:context,isScrollControlled:true,useSafeArea:true,showDragHandle:true,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>SafeArea(child:Padding(padding:EdgeInsets.only(bottom:MediaQuery.viewInsetsOf(ctx).bottom),child:SizedBox(height:MediaQuery.sizeOf(ctx).height*.76,child:ListView(padding:const EdgeInsets.all(18),children:[
      Text('${q['title']}',style:Theme.of(ctx).textTheme.titleLarge),
      Text('작성자: $name · ${rewardDate(q['created_at'])}'),
+     Text('Lv.${memberLevel['level_no']} ${memberLevel['level_name']} · 이번 달 ${rewardNumber(memberBalance['month_earned'])} / ${rewardNumber(memberLevel['monthly_cap'])}P'),
      const Divider(),Text('${q['body']}'),
      for(final url in List<String>.from(q['photo_urls']??[]))Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Image.network(url,height:240,fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Text('사진 확인 실패'))),
-     Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급: ${q['reason']}':'지급 대기'),
+     Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급: ${q['reason']}':q['status']=='approved_no_points'?'활동 인정 · 미지급':'지급 대기'),
      if(q['status']=='pending')...[
        FilledButton.icon(onPressed:working||cfg['enabled']!=true?null:()async{
          final confirm=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(title:const Text('포인트 지급 확인'),content:Text('$name 회원에게 ${cfg['review_points']}P를 지급할까요?'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('지급'))]));
@@ -61,6 +79,12 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
          try{await db.rpc('roadmap_reward_decide',params:{'p_id':q['id'],'p_pay':true,'p_reason':''});if(ctx.mounted)Navigator.pop(ctx,true);}catch(e){msg('지급 실패: $e');if(ctx.mounted)setS(()=>working=false);}
        },icon:const Icon(Icons.check_circle_outline),label:Text('${cfg['review_points']??10}P 지급')),
        if(cfg['enabled']!=true)const Text('관리자 예산 설정에서 지급을 먼저 활성화하세요.'),
+       OutlinedButton(onPressed:working?null:()async{
+         final yes=await showDialog<bool>(context:ctx,builder:(d)=>AlertDialog(title:const Text('활동만 인정'),content:const Text('사진 리뷰 활동점수 1 XP만 인정하고 포인트는 지급하지 않습니다.'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('활동 인정'))]));
+         if(yes!=true||!ctx.mounted)return;
+         setS(()=>working=true);
+         try{await db.rpc('roadmap_reward_decide',params:{'p_id':q['id'],'p_pay':null,'p_reason':''});if(ctx.mounted)Navigator.pop(ctx,true);}catch(e){msg('처리 실패: $e');if(ctx.mounted)setS(()=>working=false);}
+       },child:const Text('활동 인정 · 포인트 미지급')),
        TextField(controller:reason,enabled:!working,decoration:const InputDecoration(labelText:'미지급 사유')),
        OutlinedButton(onPressed:working?null:()async{
          if(reason.text.trim().isEmpty){msg('미지급 사유를 입력하세요.');return;}
@@ -102,9 +126,9 @@ class _RewardAdminScreenState extends State<RewardAdminScreen>{
   }finally{search.dispose();amount.dispose();reason.dispose();}
  }
  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('포인트 지급 관리'),actions:[IconButton(onPressed:settings,icon:const Icon(Icons.settings),tooltip:'예산 설정'),IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:Column(children:[
-  ListTile(title:Text(cfg['enabled']==true?'지급 활성화':'지급 중지'),subtitle:Text('회원 월 ${rewardNumber(cfg['monthly_member_cap'])}P · 전체 월 ${rewardNumber(cfg['monthly_budget'])}P'),trailing:TextButton(onPressed:debit,child:const Text('회원 차감'))),
+  ListTile(title:Text(cfg['enabled']==true?'지급 활성화':'지급 중지'),subtitle:Text('레벨별 월 한도 · 전체 월 ${rewardNumber(cfg['monthly_budget'])}P'),trailing:TextButton(onPressed:debit,child:const Text('회원 차감'))),
   SegmentedButton<bool>(segments:[ButtonSegment(value:false,label:Text('지급 대기 (${rows.where((q)=>q['status']=='pending').length})')),const ButtonSegment(value:true,label:Text('처리 완료'))],selected:{showDone},onSelectionChanged:(v)=>setState(()=>showDone=v.first)),
   if(busy)const LinearProgressIndicator(),if(error!=null)Text(error!),
-  Expanded(child:ListView(children:[for(final q in rows.where((q)=>(q['status']!='pending')==showDone))ListTile(title:Text('${q['title']}'),subtitle:Text('${q['body']}\n${rewardDate(q['created_at'])}',maxLines:3,overflow:TextOverflow.ellipsis),trailing:Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급':'검토'),onTap:()=>detail(q))])),
+  Expanded(child:ListView(children:[for(final q in rows.where((q)=>(q['status']!='pending')==showDone))ListTile(title:Text('${q['title']}'),subtitle:Text('${q['body']}\n${rewardDate(q['created_at'])}',maxLines:3,overflow:TextOverflow.ellipsis),trailing:Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급':q['status']=='approved_no_points'?'활동 인정':'검토'),onTap:()=>detail(q))])),
  ]));
 }
