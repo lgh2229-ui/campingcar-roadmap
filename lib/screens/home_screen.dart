@@ -29,6 +29,7 @@ import '../widgets/member_activity_card.dart';
 import 'member_reward_screen.dart';
 import 'vehicle_market_screen.dart';
 import '../widgets/price_thousands_formatter.dart';
+import '../widgets/facility_fee_picker.dart';
 import '../widgets/recreation_picker.dart';
 import '../widgets/activity_insight_sheet.dart';
 
@@ -1148,7 +1149,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 18), const Text('서비스 항목 및 금액', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 6),
               ...prices.entries.map((e) => Card(margin: const EdgeInsets.symmetric(vertical: 4), child: Padding(padding: const EdgeInsets.fromLTRB(4, 4, 10, 4), child: Row(children: [
                 Checkbox(value: selected.contains(e.key), onChanged: saving ? null : (v) => setPageState(() { if (v == true) { selected.add(e.key); } else { selected.remove(e.key); e.value.clear(); } })),
-                Expanded(flex: 2, child: Text(e.key)), Expanded(flex: 3, child: TextField(controller: e.value, enabled: selected.contains(e.key) && !saving, inputFormatters: [const PriceThousandsFormatter()], decoration: const InputDecoration(hintText: '금액 / 무료', isDense: true))),
+                Expanded(flex: 2, child: Text(e.key)), Expanded(flex: 3, child: FacilityFeePicker(service:e.key,controller:e.value,enabled:selected.contains(e.key)&&!saving,onChanged:()=>setPageState((){}))),
               ])))),
               GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:3.0,crossAxisSpacing:8,mainAxisSpacing:8,children:noPriceServices.map((service)=>Card(margin:EdgeInsets.zero,child:CheckboxListTile(dense:true,value:selected.contains(service),onChanged:saving?null:(v)=>setPageState((){if(v==true){selected.add(service);}else{selected.remove(service);}}),title:Text(service=='A/S'?'A/S':service=='부품·용품'?'부품/용품':service),controlAffinity:ListTileControlAffinity.leading,contentPadding:const EdgeInsets.symmetric(horizontal:8)))).toList()),
               RecreationPicker(
@@ -1192,7 +1193,7 @@ class _HomeScreenState extends State<HomeScreen> {
               FilledButton.icon(onPressed: saving ? null : () async {
                 void msg(String text) => ScaffoldMessenger.of(pageContext).showSnackBar(SnackBar(content: Text(text)));
                 if (name.text.trim().isEmpty || selected.isEmpty) { msg('장소명과 서비스 항목을 입력해주세요.'); return; }
-                for (final service in selected.where(prices.containsKey)) { if (prices[service]!.text.trim().isEmpty) { msg('$service 금액을 입력해주세요. 무료면 "무료"라고 입력해주세요.'); return; } }
+                for (final service in selected.where(prices.containsKey)) { if (prices[service]!.text.trim().isEmpty) { msg('$service 금액을 입력해주세요. 요금 유형을 선택해주세요.'); return; } }
                 if (photos.isEmpty) { msg('장소사진을 1장 이상 등록해주세요.'); return; }
                 if (!parcelVerified || verifiedParcel.isEmpty || address.text.trim()!=verifiedParcel) {
                   msg('정확한 지번주소를 확인해야 등록할 수 있습니다. 찍은 핀의 지번을 다시 조회하거나 검색 결과에서 확인해 주세요.');
@@ -1524,6 +1525,8 @@ class _HomeScreenState extends State<HomeScreen> {
           style:const TextStyle(fontSize:12))),
         if(business)
           const Expanded(flex:3,child:Text('서비스 가능',style:TextStyle(fontSize:13)))
+        else if(facilityFeeServices.contains(service))
+          Expanded(flex:3,child:FacilityFeePicker(service:service,controller:prices[service]!,enabled:selected.contains(service),onChanged:()=>setS((){})))
         else
           Expanded(flex:3,child:TextField(
             controller:prices[service],
