@@ -30,6 +30,8 @@ class _DiningSpot {
     required this.source,
     required this.comment,
     required this.openingHours,
+    this.hoursSourceLabel,
+    this.hoursCheckedAt,
   });
   final int? rank;
   final String name;
@@ -41,6 +43,8 @@ class _DiningSpot {
   final String source;
   final String comment;
   final String? openingHours;
+  final String? hoursSourceLabel;
+  final String? hoursCheckedAt;
 
   factory _DiningSpot.fromJson(Map<String, dynamic> row) => _DiningSpot(
     rank: (row['rank'] as num?)?.toInt(),
@@ -53,6 +57,8 @@ class _DiningSpot {
     source: (row['source'] ?? '').toString(),
     comment: (row['comment'] ?? '').toString(),
     openingHours: (row['opening_hours'] as String?)?.trim(),
+    hoursSourceLabel: row['hours_source_label']?.toString(),
+    hoursCheckedAt: row['hours_checked_at']?.toString(),
   );
 }
 
@@ -238,6 +244,12 @@ class _NearbyDiningCodeSectionState extends State<NearbyDiningCodeSection> {
                 style: const TextStyle(fontSize: 12, height: 1.4),
               ),
               NearbyFoodHoursText(openingHours: spot.openingHours),
+              if (spot.openingHours?.isNotEmpty == true && spot.hoursSourceLabel?.isNotEmpty == true)
+                Text('출처: ${spot.hoursSourceLabel!}',style: TextStyle(fontSize: 10.5,color: scheme.onSurfaceVariant)),
+              if (spot.hoursCheckedAt != null && DateTime.tryParse(spot.hoursCheckedAt!) != null)
+                Text('확인: ${DateTime.parse(spot.hoursCheckedAt!).toLocal().toIso8601String().split('T').first}',style: TextStyle(fontSize: 10.5,color: scheme.onSurfaceVariant)),
+              if (spot.openingHours?.isNotEmpty != true)
+                TextButton.icon(onPressed:()=>_openSpot(spot),icon:const Icon(Icons.schedule,size:16),label:const Text('네이버지도 영업시간 확인'),style:TextButton.styleFrom(padding:EdgeInsets.zero)),
               TextButton.icon(onPressed: () => _openReviews(spot),
                 icon: const Icon(Icons.star_border, size: 18),
                 label: const Text('리뷰·사진·별점'),

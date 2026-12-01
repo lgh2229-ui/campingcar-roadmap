@@ -224,7 +224,7 @@ async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,
   if(!missing.length||!Deno.env.get("KTO_TOUR_API_KEY"))return;
   // Claim a short lease to prevent concurrent queries. Failed upstream calls
   // can be retried after an hour, successful scans after 24 hours.
-  const marker="kto-scan-v2:"+placeId;
+  const marker="kto-scan-v3:"+placeId;
   const now=new Date(),lease=new Date(now.getTime()+3600000).toISOString();
   const {data:reclaimed,error:claimError}=await db.from("nearby_food_verified_hours")
     .update({checked_at:now.toISOString(),expires_at:lease}).eq("provider_key",marker)
@@ -238,13 +238,30 @@ async function enrichKtoHours(db:ReturnType<typeof createClient>,placeId:string,
     if(error||!claimed?.length)return;
   }
   const rows=await ktoFoodCall("locationBasedList2",{mapX:String(lon),mapY:String(lat),radius:String(RADIUS),contentTypeId:"39",numOfRows:"100",pageNo:"1",arrange:"E"});
-  const matches=missing.flatMap(spot=>{
-    const normalize=(v:unknown)=>String(v??"").normalize("NFKC").replace(/[\s()（）·]/g,"").toLowerCase();
-    const list=rows.filter(r=>normalize(r.title)===normalize(spot.name)&&
-      distance(spot.latitude,spot.longitude,Number(r.mapy),Number(r.mapx))<100);
-    return list.length===1&&/^\d+$/.test(String(list[0].contentid))?[{spot,id:String(list[0].contentid)}]:[];
-  }).slice(0,20);
+  const normalize=(v:unknown)=>String(v??"").normalize("NFKC").replace(/[\s()（）·]/g,"").toLowerCase();
+  const match=(spot:Spot,candidates:Record<string,unknown>[])=>{
+    const unique=new Map<string,Record<string,unknown>>();
+    for(const r of candidates){
+      const id=String(r.contentid??"");
+      if(/^\d+$/.test(id)&&normalize(r.title)===normalize(spot.name)&&
+         distance(spot.latitude,spot.longitude,Number(r.mapy),Number(r.mapx))<100)unique.set(id,r);
+    }
+    return unique.size===1?{spot,id:[...unique.keys()][0]}:null;
+  };
+  const matches=missing.flatMap(spot=>{const found=match(spot,rows);return found?[found]:[];});
+  const unmatched=missing.filter(spot=>!matches.some(x=>x.spot===spot));
   let savedCount=0,failedCount=0;
+  // Bounded keyword fallback on the official API, with daily rotation.
+  const start=unmatched.length?Math.floor(Date.now()/86400000)*4%unmatched.length:0;
+  const next=[...unmatched.slice(start),...unmatched.slice(0,start)].slice(0,4);
+  await Promise.all(next.map(async spot=>{
+    try {
+      const hits=await ktoFoodCall("searchKeyword2",{keyword:spot.name,contentTypeId:"39",numOfRows:"30",pageNo:"1"});
+      const found=match(spot,hits);
+      if(found)matches.push(found);
+    }catch(e){failedCount++;console.warn("kto_keyword_hours",String(e).slice(0,120));}
+  }));
+  matches.splice(5);
   // Bound simultaneous requests to reduce upstream throttling.
   for(let offset=0;offset<matches.length;offset+=5)await Promise.all(matches.slice(offset,offset+5).map(async({spot,id})=>{
     try{
@@ -417,6 +434,8 @@ Deno.serve(async (req: Request) => {
           if (match) {
             if (!match.opening_hours && item.opening_hours) {
               match.opening_hours = item.opening_hours;
+              match.hours_source_label='OpenStreetMap 등록 영업시간';
+              match.hours_source_url=item.url;
             }
           } else {
             discovered.push(item);
