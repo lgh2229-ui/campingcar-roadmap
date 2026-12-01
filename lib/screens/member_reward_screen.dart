@@ -53,7 +53,7 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
       final a=await Future.wait<dynamic>(<Future<dynamic>>[
         db.rpc('roadmap_reward_balance'),
         db.from('roadmap_reward_ledger').select().eq('user_id',uid).order('id',ascending:false).range(offset,offset+99),
-        db.from('roadmap_reward_requests').select('id,title,status,reason,created_at').eq('user_id',uid).order('created_at',ascending:false).limit(100),
+        db.from('roadmap_reward_requests').select('id,title,status,reason,created_at').eq('user_id',uid).neq('status','paid').order('created_at',ascending:false).limit(100),
         db.from('roadmap_reward_settings').select().single(),
         db.rpc('roadmap_member_level'),
       ]).timeout(const Duration(seconds: 15));
@@ -63,7 +63,7 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
       setState(() {
         balance={...Map<String,dynamic>.from((a[0] as List).first as Map),...cfg,...Map<String,dynamic>.from((a[4] as List).first as Map)};
         entries=next?[...entries,...rows]:rows;
-        requests=List<Map<String,dynamic>>.from(a[2] as List);
+        requests=List<Map<String,dynamic>>.from(a[2] as List).where((q)=>q['status']!='paid').toList();
         more=rows.length==100;
         error=null;
       });
@@ -84,7 +84,13 @@ class _MemberRewardHistoryScreenState extends State<MemberRewardHistoryScreen>{
     if(entries.isEmpty&&!loading)const ListTile(title:Text('아직 지급·차감 내역이 없습니다.')),
     for(final e in entries)ListTile(title:Text('${e['reason']}'),subtitle:Text(rewardDate(e['created_at'])),trailing:Text('${(e['delta'] as num)>0?'+':''}${rewardNumber(e['delta'])}P',style:TextStyle(fontWeight:FontWeight.bold,color:(e['delta'] as num)>0?Colors.green:Theme.of(context).colorScheme.error))),
     if(more&&entries.isNotEmpty)TextButton(onPressed:loading?null:()=>load(next:true),child:const Text('이전 내역 더 보기')),
-    const Divider(),const Text('사진 리뷰 심사 내역 (최근 100건)',style:TextStyle(fontWeight:FontWeight.bold)),
-    for(final q in requests)ListTile(title:Text('${q['title']}'),subtitle:Text('${rewardDate(q['created_at'])}\n${q['reason']??''}'),trailing:Text(q['status']=='paid'?'지급 완료':q['status']=='rejected'?'미지급':q['status']=='approved_no_points'?'활동 인정':'검토 대기')),
+    if(requests.isNotEmpty)...[
+      const Divider(),
+      const Text('검토 대기 · 미지급 내역',style:TextStyle(fontWeight:FontWeight.bold)),
+      for(final q in requests)ListTile(
+        title:Text('${q['title']}'),
+        subtitle:Text([rewardDate(q['created_at']),if('${q['reason']??''}'.trim().isNotEmpty)'${q['reason']}'].join(' · ')),
+        trailing:Text(q['status']=='rejected'?'미지급':q['status']=='approved_no_points'?'활동 인정':'검토 대기')),
+    ],
   ])));
 }

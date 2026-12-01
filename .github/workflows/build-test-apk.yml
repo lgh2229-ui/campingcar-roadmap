@@ -182,7 +182,7 @@ jobs:
         id: upload_apk
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-test-apk-1.9.78-172
+          name: campingcar-roadmap-test-apk-1.9.79-173
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
