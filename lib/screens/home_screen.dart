@@ -914,8 +914,30 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  bool _logoutConfirmationOpen = false;
+  Future<void> _confirmLogout() async {
+    if (_logoutConfirmationOpen) return;
+    _logoutConfirmationOpen = true;
+    try {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('로그아웃'),
+          content: const Text('로그아웃 하시겠습니까?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('아니요')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('예')),
+          ],
+        ),
+      );
+      if (yes == true && mounted) await widget.onLogout();
+    } finally {
+      _logoutConfirmationOpen = false;
+    }
+  }
+
   Widget _profilePage({required bool active}) => Scaffold(
-        appBar: AppBar(title: const Text('내정보'), actions: [IconButton(onPressed: widget.onLogout, icon: const Icon(Icons.logout))]),
+        appBar: AppBar(title: const Text('내정보'), actions: [IconButton(onPressed: _confirmLogout, tooltip: '로그아웃', icon: const Icon(Icons.logout))]),
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Card(child: ListTile(leading: const Icon(Icons.person), title: Text(widget.user.displayName), subtitle: Text('아이디 ${widget.user.userId}\n${widget.user.phone}${widget.user.phoneVerified ? ' · 인증완료' : ''}', maxLines: 2))),
           const SizedBox(height: 12),
