@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import '../utils/npay_exchange_amounts.dart';
 
 String _number(dynamic v)=>(int.tryParse('$v')??0).toString().replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'),(_)=>',');
 String _status(dynamic s)=>switch(s){'pending'=>'지급 대기','issued'=>'쿠폰 지급 완료','cancelled'=>'신청 취소','rejected'=>'반려',_=>'확인 필요'};
@@ -48,34 +49,37 @@ class _NpayExchangeState extends State<NpayExchangeScreen>{
   setState(()=>working=true);
   try{await action();await load();}catch(e){msg('처리 실패: $e');}finally{if(mounted)setState(()=>working=false);}
  }
- Future<void> apply()async{
-  final unit=(cfg['unit_points'] as num?)?.toInt()??5000;
+ Future<void> apply(int amount)async{
   final avail=(balance['balance'] as num?)?.toInt()??0;
-  final c=TextEditingController(text:'$unit');
+  if(!canExchangeNpay(amount,avail)||cfg['enabled']!=true||rows.any((q)=>q['status']=='pending')||working||loading)return;
   final token=const Uuid().v4();
-  try{
-   final n=await showDialog<int>(context:context,builder:(ctx)=>AlertDialog(title:const Text('네이버페이 포인트 전환'),content:Column(mainAxisSize:MainAxisSize.min,children:[
-    Text('사용 가능 ${_number(avail)}P · ${_number(unit)}P 단위'),
-    TextField(controller:c,keyboardType:TextInputType.number,inputFormatters:[FilteringTextInputFormatter.digitsOnly],decoration:const InputDecoration(labelText:'전환 신청 포인트')),
-    const SizedBox(height:8),const Text('1P = 네이버페이 1P. 신청 금액은 보류되며 관리자 쿠폰 지급 시 차감됩니다. 지급 전 취소할 수 있습니다.'),
-   ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('취소')),FilledButton(onPressed:(){final v=int.tryParse(c.text);if(v==null||v<unit||v%unit!=0||v>avail){msg('전환 단위와 사용 가능 포인트를 확인하세요.');return;}Navigator.pop(ctx,v);},child:const Text('전환 신청'))]));
-   if(n==null||!mounted)return;
-   await run(()async{await db.rpc('roadmap_exchange_request',params:{'p_id':token,'p_amount':n});msg('전환 신청이 접수되었습니다.');});
-  }finally{c.dispose();}
+  final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('네이버페이 포인트 전환'),
+    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('${_number(amount)}원 네이버페이 쿠폰',style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),
+      const SizedBox(height:8),
+      Text('신청 포인트: ${_number(amount)}P'),
+      Text('신청 후 사용 가능: ${_number(avail-amount)}P'),
+      const SizedBox(height:8),
+      const Text('1P = 네이버페이 1P. 신청 금액은 보류되며 관리자 쿠폰 지급 시 차감됩니다. 지급 전 취소할 수 있습니다.'),
+    ]),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('전환 신청'))]));
+  if(yes!=true||!mounted)return;
+  await run(()async{await db.rpc('roadmap_exchange_request',params:{'p_id':token,'p_amount':amount});msg('전환 신청이 접수되었습니다.');});
  }
  Future<void> settings()async{
-  final c=TextEditingController(text:'${cfg['unit_points']??5000}');
   bool enabled=cfg['enabled']==true;
-  try{
-   final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('네이버페이 전환 설정'),content:Column(mainAxisSize:MainAxisSize.min,children:[
-    SwitchListTile(value:enabled,onChanged:(v)=>setS(()=>enabled=v),title:const Text('전환 신청 활성화')),
-    TextField(controller:c,keyboardType:TextInputType.number,inputFormatters:[FilteringTextInputFormatter.digitsOnly],decoration:const InputDecoration(labelText:'최소 전환 및 전환 단위(P)')),
-    const Text('실제 쿠폰 구매 및 지급 준비가 되었을 때 활성화하세요.'),
-   ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('저장'))])));
-   if(ok!=true||!mounted)return;
-   final unit=int.tryParse(c.text);if(unit==null||unit<1000||unit>100000){msg('1,000~100,000P 사이로 입력하세요.');return;}
-   await run(()async{await db.rpc('roadmap_exchange_configure',params:{'p_enabled':enabled,'p_unit':unit});});
-  }finally{c.dispose();}
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(
+    title:const Text('네이버페이 전환 설정'),
+    content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      SwitchListTile(value:enabled,onChanged:(v)=>setS(()=>enabled=v),title:const Text('전환 신청 활성화')),
+      const Text('전환 금액: 2,000원 / 5,000원 / 10,000원'),
+      const SizedBox(height:8),
+      const Text('실제 쿠폰 구매 및 지급 준비가 되었을 때 활성화하세요.'),
+    ]),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('저장'))])));
+  if(ok!=true||!mounted)return;
+  await run(()async{await db.rpc('roadmap_exchange_configure',params:{'p_enabled':enabled,'p_unit':npayExchangeAmounts.first});});
  }
  Future<void> detail(Map<String,dynamic> q)async{
   if(q['status']!='pending'){msg('이미 처리된 신청입니다.');return;}
@@ -102,7 +106,7 @@ class _NpayExchangeState extends State<NpayExchangeScreen>{
   if(yes==true&&mounted)await run(()async{await db.rpc('roadmap_exchange_cancel',params:{'p_id':q['id']});});
  }
  @override Widget build(BuildContext context){
-  final unit=(cfg['unit_points'] as num?)?.toInt()??5000;
+  final unit=npayExchangeAmounts.first;
   final available=(balance['balance'] as num?)?.toInt()??0;
   final pending=rows.where((q)=>q['status']=='pending').toList();
   return Scaffold(appBar:AppBar(title:Text(widget.admin?'네이버페이 전환 관리':'네이버페이 포인트 전환'),actions:[
@@ -111,13 +115,17 @@ class _NpayExchangeState extends State<NpayExchangeScreen>{
   ]),body:RefreshIndicator(onRefresh:load,child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(16),children:[
    if(loading||working)const LinearProgressIndicator(),
    if(error!=null)Text('조회 실패: $error'),
-   if(widget.admin)Card(child:ListTile(title:Text(cfg['enabled']==true?'전환 신청 활성화':'전환 신청 중지'),subtitle:Text('최소 ${_number(unit)}P · 대기 ${pending.length}건'),trailing:TextButton(onPressed:loading||working?null:settings,child:const Text('설정'))))
+   if(widget.admin)Card(child:ListTile(title:Text(cfg['enabled']==true?'전환 신청 활성화':'전환 신청 중지'),subtitle:Text('2,000 / 5,000 / 10,000원 · 대기 ${pending.length}건'),trailing:TextButton(onPressed:loading||working?null:settings,child:const Text('설정'))))
    else Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Text('사용 가능 로드맵 포인트'),Text('${_number(available)} P',style:Theme.of(context).textTheme.headlineMedium),
     Text('신청 보류 ${_number(pending.fold<int>(0,(v,q)=>v+(q['amount'] as num).toInt()))}P'),
     Text('최소 ${_number(unit)}P · 1P = 네이버페이 1P'),
     const SizedBox(height:8),
-    FilledButton.icon(onPressed:!loading&&!working&&error==null&&cfg['enabled']==true&&available>=unit&&pending.isEmpty?apply:null,icon:const Icon(Icons.swap_horiz),label:const Text('네이버페이 포인트로 전환하기')),
+    for(final amount in npayExchangeAmounts)
+      Padding(padding:const EdgeInsets.only(bottom:8),child:FilledButton.tonalIcon(
+        onPressed:!loading&&!working&&error==null&&cfg['enabled']==true&&canExchangeNpay(amount,available)&&pending.isEmpty?()=>apply(amount):null,
+        icon:const Icon(Icons.swap_horiz),
+        label:Text('네이버페이 ${_number(amount)}원 전환 (${_number(amount)}P)'))),
     if(cfg['enabled']!=true)const Text('현재 전환 준비 중입니다.'),
     if(cfg['enabled']==true&&available<unit)Text('전환하려면 ${_number(unit)}P 이상 필요합니다.'),
     if(pending.isNotEmpty)const Text('진행 중인 신청이 있습니다.'),
