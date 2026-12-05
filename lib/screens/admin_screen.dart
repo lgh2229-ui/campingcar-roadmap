@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../widgets/roadmap_naver_map.dart';
+import 'package:flutter_naver_map/flutter_naver_map.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/app_config.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/admin_review_task.dart';
 import '../models/app_user.dart';
@@ -73,24 +75,49 @@ class _AdminScreenState extends State<AdminScreen> {
     final keptPhotos = <String>[...p.photoUrls];
     final newPhotos = <XFile>[];
 
-    final save = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => AlertDialog(
-      title: const Text('등록 장소 수정'),
-      content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    final save = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) => Scaffold(
+      appBar: AppBar(title: const Text('등록 장소 수정')),
+      body: SafeArea(bottom: false, child: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(controller: name, decoration: const InputDecoration(labelText: '장소명')),
         TextField(controller: address, decoration: const InputDecoration(labelText: '주소')),
         Row(children: [Expanded(child: TextField(controller: latitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: const InputDecoration(labelText: '위도'))),const SizedBox(width:8),Expanded(child:TextField(controller:longitude,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'경도')))]),
-        const Text('지도를 이동한 뒤 원하는 지점을 탭하면 핀과 좌표를 바꿀 수 있습니다.', style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 8),
-        SizedBox(height: 190, child: RoadmapLocationMap(
-          point: markerPosition,
-          onPointChanged: (point) => setS(() {
-            markerPosition = point;
-            latitude.text = point.latitude.toStringAsFixed(6);
-            longitude.text = point.longitude.toStringAsFixed(6);
-          }),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: () async {
+            FocusScope.of(ctx).unfocus();
+            final lat = double.tryParse(latitude.text.trim());
+            final lon = double.tryParse(longitude.text.trim());
+            final initial = lat != null && lon != null && lat.isFinite && lon.isFinite &&
+                lat.abs() <= 90 && lon.abs() <= 180 ? LatLng(lat, lon) : markerPosition;
+            final picked = await Navigator.of(ctx).push<_AdminLocationResult>(
+              MaterialPageRoute(builder: (_) => _AdminLocationPicker(initial: initial)),
+            );
+            if (picked == null || !ctx.mounted) return;
+            setS(() {
+              markerPosition = picked.point;
+              latitude.text = picked.point.latitude.toStringAsFixed(6);
+              longitude.text = picked.point.longitude.toStringAsFixed(6);
+              if (picked.jibun.isNotEmpty) {
+                address.text = picked.jibun;
+              } else if (initial.latitude.toStringAsFixed(6) != latitude.text ||
+                         initial.longitude.toStringAsFixed(6) != longitude.text) {
+                // Never keep the old parcel address after a move if lookup failed.
+                address.clear();
+              }
+            });
+            if (picked.jibun.isEmpty && ctx.mounted) {
+              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                content: Text('지번주소를 자동 확인하지 못했습니다. 주소를 직접 확인해 주세요.'),
+              ));
+            }
+          },
+          icon: const Icon(Icons.map_outlined),
+          label: const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('네이버지도 전체화면에서 위치 수정')),
         )),
-
-        const SizedBox(height: 8),
+        const Padding(padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text('지도를 움직여 중앙 조준점을 맞추거나 원하는 지점을 눌러 선택하세요.')),
         ...services.map((s) => Row(children: [
           Checkbox(value: selected.contains(s), onChanged: (v) => setS(() { if (v == true) { selected.add(s); } else { selected.remove(s); } })),
           Expanded(flex: 2, child: Text(s)),
@@ -112,9 +139,26 @@ class _AdminScreenState extends State<AdminScreen> {
         ])).toList()),
         OutlinedButton.icon(onPressed: () async { final picked = await ImagePicker().pickMultiImage(imageQuality: 82, limit: 6); setS(() { final room = 6 - keptPhotos.length - newPhotos.length; if (room > 0) newPhotos.addAll(picked.take(room)); }); }, icon: const Icon(Icons.add_photo_alternate_outlined), label: Text('사진 추가 (${keptPhotos.length + newPhotos.length}/6)')),
         const Text('사진은 최대 6장까지 유지·삭제·추가할 수 있습니다.', style: TextStyle(fontSize: 12)),
-      ]))),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('저장'))],
-    )));
+      ])),
+      bottomNavigationBar: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소'))),
+          const SizedBox(width: 12),
+          Expanded(child: FilledButton(onPressed: () {
+            final lat = double.tryParse(latitude.text.trim());
+            final lon = double.tryParse(longitude.text.trim());
+            if (name.text.trim().isEmpty || selected.isEmpty || address.text.trim().isEmpty ||
+                lat == null || lon == null || !lat.isFinite || !lon.isFinite ||
+                lat.abs() > 90 || lon.abs() > 180) {
+              ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('장소명·주소·시설·좌표를 확인해주세요.')));
+              return;
+            }
+            Navigator.pop(ctx, true);
+          }, child: const Text('저장'))),
+        ]),
+      )),
+    ))));
     if (save != true) {
       if (widget.initialEditPlaceId != null && mounted) Navigator.of(context).pop(false);
       return;
@@ -212,4 +256,176 @@ class _AdminScreenState extends State<AdminScreen> {
             ]),
           ),
   );
+}
+
+// Dedicated route: the native map never competes with a parent scroll view.
+class _AdminLocationResult {
+  const _AdminLocationResult(this.point, this.jibun);
+  final LatLng point;
+  final String jibun;
+}
+
+class _AdminLocationPicker extends StatefulWidget {
+  const _AdminLocationPicker({required this.initial});
+  final LatLng initial;
+  @override
+  State<_AdminLocationPicker> createState() => _AdminLocationPickerState();
+}
+
+class _AdminLocationPickerState extends State<_AdminLocationPicker> {
+  NaverMapController? _controller;
+  late LatLng _point;
+  bool _hybrid = false;
+  bool _moving = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _point = widget.initial;
+  }
+
+  void _cameraIdle() {
+    final camera = _controller?.nowCameraPosition;
+    if (!mounted || camera == null) return;
+    setState(() {
+      _point = LatLng(camera.target.latitude, camera.target.longitude);
+      _moving = false;
+    });
+  }
+
+  Future<void> _moveTo(NLatLng point) async {
+    final controller = _controller;
+    if (controller == null || _saving) return;
+    setState(() => _moving = true);
+    try {
+      await controller.updateCamera(NCameraUpdate.scrollAndZoomTo(
+        target: point, zoom: controller.nowCameraPosition.zoom,
+      ));
+    } catch (_) {
+      if (mounted) setState(() => _moving = false);
+    }
+  }
+
+  Future<void> _zoom(double delta) async {
+    final controller = _controller;
+    if (controller == null || _saving) return;
+    final camera = controller.nowCameraPosition;
+    setState(() => _moving = true);
+    try {
+      await controller.updateCamera(NCameraUpdate.scrollAndZoomTo(
+        target: camera.target, zoom: (camera.zoom + delta).clamp(5.0, 20.0).toDouble(),
+      ));
+    } catch (_) {
+      if (mounted) setState(() => _moving = false);
+    }
+  }
+
+  Future<void> _apply() async {
+    final controller = _controller;
+    if (controller == null || _moving || _saving || !AppConfig.naverMapEnabled) return;
+    final target = controller.nowCameraPosition.target;
+    final point = LatLng(target.latitude, target.longitude);
+    setState(() => _saving = true);
+    var jibun = '';
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'korean-reverse-address',
+        body: {'latitude': point.latitude, 'longitude': point.longitude},
+      ).timeout(const Duration(seconds: 11));
+      if (response.data is Map) {
+        jibun = (response.data['jibunAddr'] ?? '').toString().trim();
+      }
+    } catch (_) {
+      // Let the admin enter the correct parcel manually; never fabricate it.
+    }
+    if (!mounted) return;
+    Navigator.pop(context, _AdminLocationResult(point, jibun));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('장소 위치 수정')),
+      body: SafeArea(child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Text('지도를 이동·확대하여 중앙 조준점을 실제 주차 위치에 맞추세요.',
+            textAlign: TextAlign.center)),
+        Expanded(child: ValueListenableBuilder<bool>(
+          valueListenable: AppConfig.naverMapReady,
+          builder: (context, ready, child) {
+            if (!AppConfig.naverMapEnabled) {
+              return const Center(child: Text('네이버지도 연결을 확인해 주세요.'));
+            }
+            return Stack(fit: StackFit.expand, children: [
+              AbsorbPointer(absorbing: _saving, child: NaverMap(
+                forceGesture: true,
+                options: NaverMapViewOptions(
+                  mapType: _hybrid ? NMapType.hybrid : NMapType.basic,
+                  initialCameraPosition: NCameraPosition(
+                    target: NLatLng(widget.initial.latitude, widget.initial.longitude),
+                    zoom: 16,
+                  ),
+                  rotationGesturesEnable: false,
+                  tiltGesturesEnable: false,
+                  consumeSymbolTapEvents: false,
+                  logoMargin: const EdgeInsets.all(8),
+                ),
+                onMapReady: (controller) {
+                  if (!mounted) return;
+                  setState(() => _controller = controller);
+                },
+                onMapTapped: (_, p) => _moveTo(p),
+                onMapLongTapped: (_, p) => _moveTo(p),
+                onCameraChange: (_, __) {
+                  if (mounted && !_moving && !_saving) setState(() => _moving = true);
+                },
+                onCameraIdle: _cameraIdle,
+              )),
+              const IgnorePointer(child: Center(child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Icon(Icons.add, size: 44, color: Colors.white),
+                  Icon(Icons.add, size: 34, color: Colors.red),
+                  Icon(Icons.circle_outlined, size: 20, color: Colors.red),
+                ],
+              ))),
+              Positioned(top: 10, right: 10, child: FilledButton.tonalIcon(
+                onPressed: _saving ? null : () => setState(() => _hybrid = !_hybrid),
+                icon: const Icon(Icons.layers_outlined),
+                label: Text(_hybrid ? '일반지도' : '위성지도'),
+              )),
+              Positioned(right: 10, bottom: 36, child: Column(children: [
+                FloatingActionButton.small(heroTag: null, onPressed: _saving || _controller == null ? null : () => _zoom(1),
+                  tooltip: '확대', child: const Icon(Icons.add)),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(heroTag: null, onPressed: _saving || _controller == null ? null : () => _zoom(-1),
+                  tooltip: '축소', child: const Icon(Icons.remove)),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(heroTag: null, onPressed: _saving || _controller == null ? null : () => _moveTo(
+                  NLatLng(widget.initial.latitude, widget.initial.longitude)),
+                  tooltip: '원래 위치로 이동', child: const Icon(Icons.my_location)),
+              ])),
+            ]);
+          },
+        )),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 12), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('선택 좌표: ${_point.latitude.toStringAsFixed(6)}, ${_point.longitude.toStringAsFixed(6)}',
+              textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: OutlinedButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('취소'))),
+              const SizedBox(width: 12),
+              Expanded(flex: 2, child: FilledButton.icon(
+                onPressed: _controller == null || _moving || _saving || !AppConfig.naverMapEnabled ? null : _apply,
+                icon: const Icon(Icons.check),
+                label: Text(_saving ? '주소 확인 중' : '이 위치 적용'),
+              )),
+            ]),
+          ],
+        )),
+      ])),
+    );
+  }
 }
