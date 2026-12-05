@@ -107,6 +107,13 @@ else:
     missing_detail=[x for x in required_detail if x not in detail]
     if missing_detail: raise SystemExit('FAILED: favorite detail validation: '+','.join(missing_detail))
     s=s[:detail_start]+detail+s[detail_end:]
+if 'place_service_fields.dart' in s:
+    if s.count('PlaceServiceFields(') != 2 or s.count('validatePlaceServiceFees(') != 2:
+        raise SystemExit('Shared facility fields were overwritten in a build patch')
+    admin = Path('lib/screens/admin_screen.dart').read_text(encoding='utf-8')
+    if 'PlaceServiceFields(' not in admin or 'validatePlaceServiceFees(' not in admin:
+        raise SystemExit('Admin shared facility fields missing')
+    print('All three shared facility forms preserved')
 p.write_text(s,encoding='utf-8')
 
 p=Path('lib/screens/vehicle_market_screen.dart')

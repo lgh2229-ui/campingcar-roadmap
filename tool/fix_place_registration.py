@@ -2,6 +2,19 @@ from pathlib import Path
 
 p = Path('lib/screens/home_screen.dart')
 s = p.read_text()
+
+# The checked-in registration form owns the shared service and fee fields.
+# Do not replace it with the older embedded Dart template during CI.
+if 'PlaceServiceFields(' in s:
+    start = s.index('  Future<void> _openAddPlace(LatLng spot) async {')
+    end = s.index('  Widget _placePhoto(String value) {', start)
+    registration = s[start:end]
+    for token in ['PlaceServiceFields(', 'placeFeeControllers()', 'validatePlaceServiceFees(', 'selectedPlaceFees(']:
+        if token not in registration:
+            raise SystemExit('Shared registration form missing: ' + token)
+    print('Shared registration form retained; legacy rewrite skipped')
+    raise SystemExit(0)
+
 start = s.index('  Future<void> _openAddPlace(LatLng spot) async {')
 end = s.index('  Widget _placePhoto(String value) {', start)
 method = r'''  Future<void> _openAddPlace(LatLng spot) async {

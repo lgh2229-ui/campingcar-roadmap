@@ -18,6 +18,7 @@ import '../widgets/roadmap_naver_map.dart';
 import '../widgets/place_marker_icons.dart';
 import '../models/app_user.dart';
 import '../models/place.dart';
+import '../models/recreation_activities.dart';
 import '../models/place_review.dart';
 import '../models/review_comment.dart';
 import '../repositories/app_data_repository.dart';
