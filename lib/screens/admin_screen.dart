@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:flutter_map/flutter_map.dart';
+import '../widgets/roadmap_naver_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/admin_review_task.dart';
 import '../models/app_user.dart';
@@ -81,22 +81,13 @@ class _AdminScreenState extends State<AdminScreen> {
         Row(children: [Expanded(child: TextField(controller: latitude, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: const InputDecoration(labelText: '위도'))),const SizedBox(width:8),Expanded(child:TextField(controller:longitude,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:const InputDecoration(labelText:'경도')))]),
         const Text('지도를 이동한 뒤 원하는 지점을 탭하면 핀과 좌표를 바꿀 수 있습니다.', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 8),
-        SizedBox(height: 190, child: FlutterMap(
-          key: ValueKey('edit-position-'+markerPosition.latitude.toString()+'-'+markerPosition.longitude.toString()),
-          options: MapOptions(initialCenter: markerPosition, initialZoom: 17,
-            onTap: (_, point) => setS(() {
-              markerPosition=point;
-              latitude.text=point.latitude.toStringAsFixed(6);
-              longitude.text=point.longitude.toStringAsFixed(6);
-            })),
-          children: [
-            TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'kr.co.campingcarroadmap.app'),
-            MarkerLayer(markers: [Marker(
-              point: markerPosition, width: 58, height: 58,
-              child: const Icon(Icons.location_pin, size: 48, color: Colors.red),
-            )]),
-          ],
+        SizedBox(height: 190, child: RoadmapLocationMap(
+          point: markerPosition,
+          onPointChanged: (point) => setS(() {
+            markerPosition = point;
+            latitude.text = point.latitude.toStringAsFixed(6);
+            longitude.text = point.longitude.toStringAsFixed(6);
+          }),
         )),
 
         const SizedBox(height: 8),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import '../models/place.dart';
+import '../config/app_config.dart';
 import 'place_marker_icons.dart';
 
 /// Native Naver basemap with the Roadmap's original group markers and
@@ -22,6 +23,8 @@ class RoadmapNaverMap extends StatefulWidget {
     this.activitySpot,
     this.activitySpotName,
     this.locationPickMode = false,
+    this.onCoordinateTap,
+    this.logoMargin = const EdgeInsets.only(left: 8, bottom: 96),
   });
 
   final List<List<Place>> groups;
@@ -32,6 +35,8 @@ class RoadmapNaverMap extends StatefulWidget {
   final ll.LatLng? activitySpot;
   final String? activitySpotName;
   final bool locationPickMode;
+  final ValueChanged<ll.LatLng>? onCoordinateTap;
+  final EdgeInsets logoMargin;
   final void Function(List<Place>) onGroupTap;
   final VoidCallback onMapTap;
   final ValueChanged<ll.LatLng> onLongPress;
@@ -189,14 +194,17 @@ class RoadmapNaverMapState extends State<RoadmapNaverMap> {
         ),
         rotationGesturesEnable: false,
         tiltGesturesEnable: false,
-        logoMargin: const EdgeInsets.only(left: 8, bottom: 96),
+        logoMargin: widget.logoMargin,
       ),
       onMapReady: (controller) {
         _controller = controller;
         _scheduleOverlays();
         moveTo(widget.center, widget.initialZoom);
       },
-      onMapTapped: (_, __) => widget.onMapTap(),
+      onMapTapped: (_, point) {
+        widget.onMapTap();
+        widget.onCoordinateTap?.call(_flutter(point));
+      },
       onMapLongTapped: (_, point) => widget.onLongPress(_flutter(point)),
       onCameraChange: (reason, animated) {
         if (reason == NCameraUpdateReason.gesture) {
@@ -214,6 +222,50 @@ class RoadmapNaverMapState extends State<RoadmapNaverMap> {
           }
         }
         _cameraMovedByGesture = false;
+      },
+    );
+  }
+}
+
+// Use the same Naver SDK as the main map for review and coordinate selection.
+// Do not silently replace it with an OpenStreetMap tile in these screens.
+class RoadmapLocationMap extends StatelessWidget {
+  const RoadmapLocationMap({
+    super.key,
+    required this.point,
+    this.zoom = 17,
+    this.onPointChanged,
+  });
+  final ll.LatLng point;
+  final double zoom;
+  final ValueChanged<ll.LatLng>? onPointChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppConfig.naverMapReady,
+      builder: (context, ready, child) {
+        if (!AppConfig.naverMapEnabled) {
+          return const Center(child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('네이버지도 연결을 확인해 주세요. 지도 없이 위치를 확정하지 마세요.',
+              textAlign: TextAlign.center),
+          ));
+        }
+        return RoadmapNaverMap(
+          groups: const <List<Place>>[],
+          center: point,
+          initialZoom: zoom,
+          selectedSpot: point,
+          locationPickMode: onPointChanged != null,
+          logoMargin: const EdgeInsets.all(8),
+          onCoordinateTap: onPointChanged,
+          onGroupTap: (_) {},
+          onMapTap: () {},
+          onLongPress: (p) => onPointChanged?.call(p),
+          onGestureCenter: (_) {},
+          onCameraSettled: (_, __, ___) {},
+        );
       },
     );
   }
