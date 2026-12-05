@@ -18,8 +18,6 @@ import '../widgets/roadmap_naver_map.dart';
 import '../widgets/place_marker_icons.dart';
 import '../models/app_user.dart';
 import '../models/place.dart';
-import '../models/recreation_activities.dart';
-import '../models/service_fee_policy.dart';
 import '../models/place_review.dart';
 import '../models/review_comment.dart';
 import '../repositories/app_data_repository.dart';
@@ -28,9 +26,7 @@ import '../widgets/place_detail_sheet.dart';
 import '../widgets/member_activity_card.dart';
 import 'member_reward_screen.dart';
 import 'vehicle_market_screen.dart';
-import '../widgets/price_thousands_formatter.dart';
-import '../widgets/facility_fee_picker.dart';
-import '../widgets/recreation_picker.dart';
+import '../widgets/place_service_fields.dart';
 import '../widgets/activity_insight_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -1048,14 +1044,8 @@ class _HomeScreenState extends State<HomeScreen> {
     var roadAddress=(lookup['roadAddr']??'').toString().trim();
     bool parcelVerified=verifiedParcel.isNotEmpty;
     final address = TextEditingController(text:verifiedParcel);
-    final prices = <String, TextEditingController>{
-      '블랙탱크 비움': TextEditingController(),
-      '급수': TextEditingController(),
-      '노지/차박': TextEditingController(),
-      '공중화장실': TextEditingController(),
-    };
+    final prices = placeFeeControllers();
     final selected = <String>{};
-    const noPriceServices = <String>{'제작','매매','A/S','부품·용품'};
     final photos = <XFile>[];
     String reservation = '예약불필요';
     bool saving = false;
@@ -1146,20 +1136,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   });
                   if(lot.isEmpty)_msg('지정 위치의 지번을 확인할 수 없습니다. 주소 검색으로 필지를 선택해 주세요.');
                 }},icon:const Icon(Icons.map_outlined),label:const Text('주소 검색이 안 되면 지도에서 직접 위치 지정'))),
-              const SizedBox(height: 18), const Text('서비스 항목 및 금액', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 6),
-              ...prices.entries.map((e) => Card(margin: const EdgeInsets.symmetric(vertical: 4), child: Padding(padding: const EdgeInsets.fromLTRB(4, 4, 10, 4), child: Row(children: [
-                Checkbox(value: selected.contains(e.key), onChanged: saving ? null : (v) => setPageState(() { if (v == true) { selected.add(e.key); } else { selected.remove(e.key); e.value.clear(); } })),
-                Expanded(flex: 2, child: Text(e.key)), Expanded(flex: 3, child: FacilityFeePicker(service:e.key,controller:e.value,enabled:selected.contains(e.key)&&!saving,onChanged:()=>setPageState((){}))),
-              ])))),
-              GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:3.0,crossAxisSpacing:8,mainAxisSpacing:8,children:noPriceServices.map((service)=>Card(margin:EdgeInsets.zero,child:CheckboxListTile(dense:true,value:selected.contains(service),onChanged:saving?null:(v)=>setPageState((){if(v==true){selected.add(service);}else{selected.remove(service);}}),title:Text(service=='A/S'?'A/S':service=='부품·용품'?'부품/용품':service),controlAffinity:ListTileControlAffinity.leading,contentPadding:const EdgeInsets.symmetric(horizontal:8)))).toList()),
-              RecreationPicker(
-                selected: selected,
-                enabled: !saving,
-                onToggle: (activity) => setPageState(() {
-                  if (!selected.add(activity)) selected.remove(activity);
-                }),
-              ),
-              const SizedBox(height: 12), TextField(controller: hours, enabled: !saving, decoration: const InputDecoration(labelText: '운영시간', border: OutlineInputBorder())),
+              PlaceServiceFields(selected: selected, prices: prices, enabled: !saving,
+                 onChanged: () => setPageState(() {})),
+               const SizedBox(height: 12), TextField(controller: hours, enabled: !saving, decoration: const InputDecoration(labelText: '운영시간', border: OutlineInputBorder())),
               const SizedBox(height: 12), DropdownButtonFormField<String>(initialValue: reservation, items: ['예약불필요', '예약필수', '전화문의'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: saving ? null : (v) => reservation = v ?? reservation, decoration: const InputDecoration(labelText: '예약 여부', border: OutlineInputBorder())),
               const SizedBox(height: 12), TextField(controller: maxHeight, enabled: !saving, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: '진입 최대 높이', hintText: '예: 3.2', suffixText: 'm', border: OutlineInputBorder())),
               const SizedBox(height: 12), TextField(controller: phone, enabled: !saving, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: '문의연락처', border: OutlineInputBorder())),
@@ -1193,7 +1172,7 @@ class _HomeScreenState extends State<HomeScreen> {
               FilledButton.icon(onPressed: saving ? null : () async {
                 void msg(String text) => ScaffoldMessenger.of(pageContext).showSnackBar(SnackBar(content: Text(text)));
                 if (name.text.trim().isEmpty || selected.isEmpty) { msg('장소명과 서비스 항목을 입력해주세요.'); return; }
-                for (final service in selected.where(prices.containsKey)) { if (prices[service]!.text.trim().isEmpty) { msg('$service 금액을 입력해주세요. 요금 유형을 선택해주세요.'); return; } }
+                final feeError = validatePlaceServiceFees(selected, prices); if (feeError != null) { msg(feeError); return; }
                 if (photos.isEmpty) { msg('장소사진을 1장 이상 등록해주세요.'); return; }
                 if (!parcelVerified || verifiedParcel.isEmpty || address.text.trim()!=verifiedParcel) {
                   msg('정확한 지번주소를 확인해야 등록할 수 있습니다. 찍은 핀의 지번을 다시 조회하거나 검색 결과에서 확인해 주세요.');
@@ -1201,7 +1180,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
                 setPageState(() => saving = true);
                 try {
-                  final place = Place(id: const Uuid().v4(), name: name.text.trim(), latitude: registrationPoint.latitude, longitude: registrationPoint.longitude, address: address.text.trim(), services: selected.toList(), prices: {for (final service in selected.where(prices.containsKey)) service: prices[service]!.text.trim()}, hours: hours.text.trim(), reservation: reservation, maxHeightMm: maxHeight.text.trim().isEmpty ? null : _metersToMm(maxHeight.text), phone: phone.text.trim(), note: note.text.trim(), ownerId: _currentAuthorId, approvalStatus: 'pending');
+                  final place = Place(id: const Uuid().v4(), name: name.text.trim(), latitude: registrationPoint.latitude, longitude: registrationPoint.longitude, address: address.text.trim(), services: selected.toList(), prices: selectedPlaceFees(selected, prices), hours: hours.text.trim(), reservation: reservation, maxHeightMm: maxHeight.text.trim().isEmpty ? null : _metersToMm(maxHeight.text), phone: phone.text.trim(), note: note.text.trim(), ownerId: _currentAuthorId, approvalStatus: 'pending');
                   await widget.data.addPlace(place);
                   place.photoUrls = await widget.data.uploadPlacePhotos(place.id, photos.map((e) => File(e.path)).toList());
                   selectedSpot = null;
@@ -1482,60 +1461,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _adminEditPlace(Place p) async {
-    if(!widget.user.isAdministrator)return _msg('관리자만 수정할 수 있습니다.');final name=TextEditingController(text:p.name.replaceFirst(RegExp(r'^\\[(승인 대기|승인 반려)\\]\\s*'),'')),address=TextEditingController(text:p.address),hours=TextEditingController(text:p.hours),height=TextEditingController(text:p.maxHeightMm==null?'':_meters(p.maxHeightMm!)),phone=TextEditingController(text:p.phone),note=TextEditingController(text:_visibleNote(p.note)),reservationUrl=TextEditingController(text:_reservationUrl(p.note));final existingPhotos=List<String>.from(p.photoUrls);final removedPhotos=<String>{};final newPhotos=<XFile>[];const pricedServices=<String>{'급수','블랙탱크 비움','노지/차박','공중화장실'};
-    const businessServices=<String>{'제작','매매','수리','A/S','부품·용품'};
-    const availabilityServices=<String>{'전기차 충전기'};
-    final serviceNames=[
-      ...pricedServices,
-      ...businessServices,
-      ...availabilityServices,
-      ...p.services.where((service) =>
-          !pricedServices.contains(service) &&
-          !businessServices.contains(service) &&
-          !availabilityServices.contains(service) &&
-          service != '캠핑장' &&
-          !recreationActivities.contains(service) &&
-          !mergedOrNonTourismActivities.contains(service)),
-    ];
-    final selected=p.services.where((x)=>x!='캠핑장').toSet();
-    if(p.services.contains('캠핑장')) selected.add('노지/차박');
-    final prices={
-      for(final service in serviceNames)
-        service:TextEditingController(text:PriceThousandsFormatter.formatStoredText(p.prices[service] ??
-          (service=='노지/차박'?p.prices['캠핑장']:null) ?? '')),
-    };String reservation=['예약불필요','예약필수','전화문의'].contains(p.reservation)?p.reservation:'전화문의';double editLat=p.latitude,editLon=p.longitude;bool editLocationConfirmed=false;
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('장소 정보 수정'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'장소명')),TextField(controller:address,decoration:const InputDecoration(labelText:'주소')),const SizedBox(height:8),Container(width:double.infinity,padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:Theme.of(ctx).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(10)),child:Text('수정 위치 ${editLat.toStringAsFixed(6)}, ${editLon.toStringAsFixed(6)}')),Wrap(spacing:8,children:[OutlinedButton.icon(onPressed:()async{final pos=await Geolocator.getCurrentPosition();final pt=LatLng(pos.latitude,pos.longitude);final a=await _reverseAddress(pt);setS((){editLat=pt.latitude;editLon=pt.longitude;address.text=a;editLocationConfirmed=true;});},icon:const Icon(Icons.my_location),label:const Text('내 현위치로 지정')),OutlinedButton.icon(onPressed:()async{final found=await _pickKoreanAddress(address.text.trim());if(found==null)return;final lat=(found['lat'] as num?)?.toDouble(),lon=(found['lon'] as num?)?.toDouble();if(lat==null||lon==null)return _msg('선택한 주소의 좌표가 없습니다.');final road=(found['roadAddr']??'').toString().trim(),parcel=(found['jibunAddr']??'').toString().trim();setS((){editLat=lat;editLon=lon;editLocationConfirmed=true;address.text=road.isNotEmpty?road:parcel;});_msg('주소와 좌표를 함께 변경했습니다.');},icon:const Icon(Icons.search),label:const Text('주소로 위치 맞추기')),OutlinedButton.icon(onPressed:()async{Navigator.pop(ctx,false);final pt=LatLng(editLat,editLon);setState((){tab=0;locationPickMode=true;editingLocationPlace=p;selectedSpot=pt;center=pt;});_moveMap(pt,17);_msg('지도를 움직여 빨간 핀을 원하는 위치에 맞춘 뒤 확인을 누르세요.');},icon:const Icon(Icons.map_outlined),label:const Text('지도에서 위치 지정'))]),...serviceNames.map((service) {
-      final business=businessServices.contains(service) || availabilityServices.contains(service);
-      final ev=service=='전기차 충전기';
-      return Row(children:[
-        Checkbox(
-          value:selected.contains(service),
-          onChanged:ev && !selected.contains('노지/차박') ? null : (v)=>setS((){
-            if(v==true){
-              selected.add(service);
-            }else{
-              selected.remove(service);
-              prices[service]?.clear();
-              if(service=='노지/차박') selected.remove('전기차 충전기');
-            }
-          }),
-        ),
-        Expanded(flex:2,child:Text(service=='A/S'?'A/S (기존)':
-          ev?'EV 충전(차박 장소만)':service=='노지/차박'?'노지/차박·캠핑장':service,
-          style:const TextStyle(fontSize:12))),
-        if(business)
-          const Expanded(flex:3,child:Text('서비스 가능',style:TextStyle(fontSize:13)))
-        else if(facilityFeeServices.contains(service))
-          Expanded(flex:3,child:FacilityFeePicker(service:service,controller:prices[service]!,enabled:selected.contains(service),onChanged:()=>setS((){})))
-        else
-          Expanded(flex:3,child:TextField(
-            controller:prices[service],
-            enabled:selected.contains(service),
-            inputFormatters:[const PriceThousandsFormatter()],
-            decoration:const InputDecoration(hintText:'금액 / 무료'),
-          )),
-      ]);
-    }),RecreationPicker(selected:selected,onToggle:(activity)=>setS((){if(!selected.add(activity))selected.remove(activity); })),TextField(controller:hours,decoration:const InputDecoration(labelText:'운영시간')),DropdownButtonFormField<String>(initialValue:reservation,items:['예약불필요','예약필수','전화문의'].map((e)=>DropdownMenuItem(value:e,child:Text(e))).toList(),onChanged:(v)=>setS(()=>reservation=v??reservation),decoration:const InputDecoration(labelText:'예약 여부')),if(reservation=='예약필수')TextField(controller:reservationUrl,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'예약 링크',hintText:'https://...')),TextField(controller:height,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'진입 최대 높이',suffixText:'m')),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'문의연락처')),TextField(controller:note,minLines:3,maxLines:null,keyboardType:TextInputType.multiline,decoration:const InputDecoration(labelText:'이용방법 / 주의사항')),const SizedBox(height:12),Align(alignment:Alignment.centerLeft,child:Text('장소 사진',style:TextStyle(fontWeight:FontWeight.bold))),if(existingPhotos.where((x)=>!removedPhotos.contains(x)).isNotEmpty)SizedBox(height:92,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:existingPhotos.where((x)=>!removedPhotos.contains(x)).length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i){final url=existingPhotos.where((x)=>!removedPhotos.contains(x)).elementAt(i);return Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:_placePhoto(url)),Positioned(right:0,top:0,child:InkWell(onTap:()=>setS(()=>removedPhotos.add(url)),child:const CircleAvatar(radius:12,child:Icon(Icons.close,size:15))))]);})),if(newPhotos.isNotEmpty)SizedBox(height:92,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:newPhotos.length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i)=>Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:Image.file(File(newPhotos[i].path),width:120,height:92,fit:BoxFit.cover)),Positioned(right:0,top:0,child:InkWell(onTap:()=>setS(()=>newPhotos.removeAt(i)),child:const CircleAvatar(radius:12,child:Icon(Icons.close,size:15))))]))),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:()async{final picked=await ImagePicker().pickMultiImage(imageQuality:82,limit:10);if(picked.isNotEmpty)setS((){for(final x in picked){if(existingPhotos.length-removedPhotos.length+newPhotos.length<10&&!newPhotos.any((e)=>e.path==x.path))newPhotos.add(x);}});},icon:const Icon(Icons.add_photo_alternate_outlined),label:Text('사진 추가 ('+(existingPhotos.length-removedPhotos.length+newPhotos.length).toString()+'/10)')))]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('수정 저장'))])));if(ok!=true)return;if(address.text.trim()!=p.address.trim()&&!editLocationConfirmed){_msg('주소를 변경했다면 「주소로 위치 맞추기」를 이용해 정확한 좌표도 지정해주세요.');return;}if(name.text.trim().isEmpty||selected.isEmpty)return _msg('장소명과 서비스 항목을 입력해주세요.');if(selected.contains('전기차 충전기')&&!selected.contains('노지/차박'))return _msg('전기차 충전은 차박 장소에서만 등록할 수 있습니다.');for(final s in selected.where(placeEditRequiresFee)){if(prices[s]?.text.trim().isEmpty??true)return _msg(s+' 금액을 입력해주세요.');}p.name=name.text.trim();p.address=address.text.trim();p.latitude=editLat;p.longitude=editLon;p.services=selected.toList();p.prices={for(final s in selected)if(prices[s]?.text.trim().isNotEmpty??false)s:prices[s]!.text.trim()};p.hours=hours.text.trim();p.reservation=reservation;p.maxHeightMm=height.text.trim().isEmpty?null:_metersToMm(height.text);p.phone=phone.text.trim();p.note=_noteWithReservation(note.text,reservation=='예약필수'?reservationUrl.text:'');try{await widget.data.updatePlace(p);for(final url in removedPhotos){await widget.data.deletePlacePhoto(p.id,url);}final kept=existingPhotos.where((x)=>!removedPhotos.contains(x)).toList();final added=newPhotos.isEmpty?<String>[]:await widget.data.uploadPlacePhotos(p.id,newPhotos.map((e)=>File(e.path)).toList());p.photoUrls=[...kept,...added];await _load();_msg('장소 정보를 수정했습니다.');}catch(e){_msg('장소 수정에 실패했습니다: '+e.toString());}
+    if(!widget.user.isAdministrator)return _msg('관리자만 수정할 수 있습니다.');final name=TextEditingController(text:p.name.replaceFirst(RegExp(r'^\\[(승인 대기|승인 반려)\\]\\s*'),'')),address=TextEditingController(text:p.address),hours=TextEditingController(text:p.hours),height=TextEditingController(text:p.maxHeightMm==null?'':_meters(p.maxHeightMm!)),phone=TextEditingController(text:p.phone),note=TextEditingController(text:_visibleNote(p.note)),reservationUrl=TextEditingController(text:_reservationUrl(p.note));final existingPhotos=List<String>.from(p.photoUrls);final removedPhotos=<String>{};final newPhotos=<XFile>[];final selected=placeServiceSelection(p.services);
+    final prices=placeFeeControllers(existing:p.prices,services:p.services);
+    String reservation=['예약불필요','예약필수','전화문의'].contains(p.reservation)?p.reservation:'전화문의';double editLat=p.latitude,editLon=p.longitude;bool editLocationConfirmed=false;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,setS)=>AlertDialog(title:const Text('장소 정보 수정'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'장소명')),TextField(controller:address,decoration:const InputDecoration(labelText:'주소')),const SizedBox(height:8),Container(width:double.infinity,padding:const EdgeInsets.all(10),decoration:BoxDecoration(color:Theme.of(ctx).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(10)),child:Text('수정 위치 ${editLat.toStringAsFixed(6)}, ${editLon.toStringAsFixed(6)}')),Wrap(spacing:8,children:[OutlinedButton.icon(onPressed:()async{final pos=await Geolocator.getCurrentPosition();final pt=LatLng(pos.latitude,pos.longitude);final a=await _reverseAddress(pt);setS((){editLat=pt.latitude;editLon=pt.longitude;address.text=a;editLocationConfirmed=true;});},icon:const Icon(Icons.my_location),label:const Text('내 현위치로 지정')),OutlinedButton.icon(onPressed:()async{final found=await _pickKoreanAddress(address.text.trim());if(found==null)return;final lat=(found['lat'] as num?)?.toDouble(),lon=(found['lon'] as num?)?.toDouble();if(lat==null||lon==null)return _msg('선택한 주소의 좌표가 없습니다.');final road=(found['roadAddr']??'').toString().trim(),parcel=(found['jibunAddr']??'').toString().trim();setS((){editLat=lat;editLon=lon;editLocationConfirmed=true;address.text=road.isNotEmpty?road:parcel;});_msg('주소와 좌표를 함께 변경했습니다.');},icon:const Icon(Icons.search),label:const Text('주소로 위치 맞추기')),OutlinedButton.icon(onPressed:()async{Navigator.pop(ctx,false);final pt=LatLng(editLat,editLon);setState((){tab=0;locationPickMode=true;editingLocationPlace=p;selectedSpot=pt;center=pt;});_moveMap(pt,17);_msg('지도를 움직여 빨간 핀을 원하는 위치에 맞춘 뒤 확인을 누르세요.');},icon:const Icon(Icons.map_outlined),label:const Text('지도에서 위치 지정'))]),PlaceServiceFields(selected:selected,prices:prices,existingServices:p.services,onChanged:()=>setS((){})),TextField(controller:hours,decoration:const InputDecoration(labelText:'운영시간')),DropdownButtonFormField<String>(initialValue:reservation,items:['예약불필요','예약필수','전화문의'].map((e)=>DropdownMenuItem(value:e,child:Text(e))).toList(),onChanged:(v)=>setS(()=>reservation=v??reservation),decoration:const InputDecoration(labelText:'예약 여부')),if(reservation=='예약필수')TextField(controller:reservationUrl,keyboardType:TextInputType.url,decoration:const InputDecoration(labelText:'예약 링크',hintText:'https://...')),TextField(controller:height,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'진입 최대 높이',suffixText:'m')),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'문의연락처')),TextField(controller:note,minLines:3,maxLines:null,keyboardType:TextInputType.multiline,decoration:const InputDecoration(labelText:'이용방법 / 주의사항')),const SizedBox(height:12),Align(alignment:Alignment.centerLeft,child:Text('장소 사진',style:TextStyle(fontWeight:FontWeight.bold))),if(existingPhotos.where((x)=>!removedPhotos.contains(x)).isNotEmpty)SizedBox(height:92,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:existingPhotos.where((x)=>!removedPhotos.contains(x)).length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i){final url=existingPhotos.where((x)=>!removedPhotos.contains(x)).elementAt(i);return Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:_placePhoto(url)),Positioned(right:0,top:0,child:InkWell(onTap:()=>setS(()=>removedPhotos.add(url)),child:const CircleAvatar(radius:12,child:Icon(Icons.close,size:15))))]);})),if(newPhotos.isNotEmpty)SizedBox(height:92,child:ListView.separated(scrollDirection:Axis.horizontal,itemCount:newPhotos.length,separatorBuilder:(_,__)=>const SizedBox(width:6),itemBuilder:(_,i)=>Stack(children:[ClipRRect(borderRadius:BorderRadius.circular(8),child:Image.file(File(newPhotos[i].path),width:120,height:92,fit:BoxFit.cover)),Positioned(right:0,top:0,child:InkWell(onTap:()=>setS(()=>newPhotos.removeAt(i)),child:const CircleAvatar(radius:12,child:Icon(Icons.close,size:15))))]))),Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:()async{final picked=await ImagePicker().pickMultiImage(imageQuality:82,limit:10);if(picked.isNotEmpty)setS((){for(final x in picked){if(existingPhotos.length-removedPhotos.length+newPhotos.length<10&&!newPhotos.any((e)=>e.path==x.path))newPhotos.add(x);}});},icon:const Icon(Icons.add_photo_alternate_outlined),label:Text('사진 추가 ('+(existingPhotos.length-removedPhotos.length+newPhotos.length).toString()+'/10)')))]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('수정 저장'))])));if(ok!=true)return;if(address.text.trim()!=p.address.trim()&&!editLocationConfirmed){_msg('주소를 변경했다면 「주소로 위치 맞추기」를 이용해 정확한 좌표도 지정해주세요.');return;}if(name.text.trim().isEmpty||selected.isEmpty)return _msg('장소명과 서비스 항목을 입력해주세요.');final feeError=validatePlaceServiceFees(selected,prices);if(feeError!=null)return _msg(feeError);p.name=name.text.trim();p.address=address.text.trim();p.latitude=editLat;p.longitude=editLon;p.services=selected.toList();p.prices=selectedPlaceFees(selected,prices);p.hours=hours.text.trim();p.reservation=reservation;p.maxHeightMm=height.text.trim().isEmpty?null:_metersToMm(height.text);p.phone=phone.text.trim();p.note=_noteWithReservation(note.text,reservation=='예약필수'?reservationUrl.text:'');try{await widget.data.updatePlace(p);for(final url in removedPhotos){await widget.data.deletePlacePhoto(p.id,url);}final kept=existingPhotos.where((x)=>!removedPhotos.contains(x)).toList();final added=newPhotos.isEmpty?<String>[]:await widget.data.uploadPlacePhotos(p.id,newPhotos.map((e)=>File(e.path)).toList());p.photoUrls=[...kept,...added];await _load();_msg('장소 정보를 수정했습니다.');}catch(e){_msg('장소 수정에 실패했습니다: '+e.toString());}
   }
   Future<void> _adminDeletePlace(Place p) async {if(!widget.user.isAdministrator)return _msg('관리자만 삭제할 수 있습니다.');final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('장소 삭제'),content:Text('「'+p.name+'」 장소를 삭제할까요?\n삭제하면 복구할 수 없습니다.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('취소')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('삭제'))]));if(ok!=true)return;try{await widget.data.deletePlace(p.id);await _load();_msg('장소를 삭제했습니다.');}catch(e){_msg('장소 삭제에 실패했습니다: '+e.toString());}}
 

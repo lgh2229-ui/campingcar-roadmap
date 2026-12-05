@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_config.dart';
+import '../widgets/place_service_fields.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/admin_review_task.dart';
 import '../models/app_user.dart';
@@ -68,9 +69,8 @@ class _AdminScreenState extends State<AdminScreen> {
     final height = TextEditingController(text: p.maxHeightMm == null ? '' : (p.maxHeightMm! / 1000).toStringAsFixed(2));
     final phone = TextEditingController(text: p.phone);
     final note = TextEditingController(text: p.note);
-    final services = <String>{'급수', '블랙탱크 비움', '노지/차박', '캠핑장', '공중화장실', '전기차 충전기', '전기', '매매', '수리', '제작', 'A/S', '부품·용품', ...p.services}.toList();
-    final selected = p.services.toSet();
-    final prices = <String, TextEditingController>{for (final s in services) s: TextEditingController(text: p.prices[s] ?? '')};
+    final selected = placeServiceSelection(p.services);
+    final prices = placeFeeControllers(existing: p.prices, services: p.services);
     String reservation = p.reservation.isEmpty ? '예약불필요' : p.reservation;
     final keptPhotos = <String>[...p.photoUrls];
     final newPhotos = <XFile>[];
@@ -118,11 +118,8 @@ class _AdminScreenState extends State<AdminScreen> {
         )),
         const Padding(padding: EdgeInsets.symmetric(vertical: 8),
           child: Text('지도를 움직여 중앙 조준점을 맞추거나 원하는 지점을 눌러 선택하세요.')),
-        ...services.map((s) => Row(children: [
-          Checkbox(value: selected.contains(s), onChanged: (v) => setS(() { if (v == true) { selected.add(s); } else { selected.remove(s); } })),
-          Expanded(flex: 2, child: Text(s)),
-          Expanded(flex: 3, child: TextField(controller: prices[s], enabled: selected.contains(s), decoration: const InputDecoration(hintText: '금액 / 무료'))),
-        ])),
+        PlaceServiceFields(selected: selected, prices: prices,
+          existingServices: p.services, onChanged: () => setS(() {})),
         TextField(controller: hours, decoration: const InputDecoration(labelText: '운영시간')),
         DropdownButtonFormField<String>(initialValue: ['예약불필요','예약필수','전화문의'].contains(reservation) ? reservation : '예약불필요', items: ['예약불필요','예약필수','전화문의'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(), onChanged: (v) => reservation = v ?? reservation, decoration: const InputDecoration(labelText: '예약 여부')),
         TextField(controller: height, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: '진입 최대 높이', suffixText: 'm')),
@@ -154,6 +151,11 @@ class _AdminScreenState extends State<AdminScreen> {
               ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('장소명·주소·시설·좌표를 확인해주세요.')));
               return;
             }
+            final feeError = validatePlaceServiceFees(selected, prices);
+            if (feeError != null) {
+              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(feeError)));
+              return;
+            }
             Navigator.pop(ctx, true);
           }, child: const Text('저장'))),
         ]),
@@ -171,7 +173,7 @@ class _AdminScreenState extends State<AdminScreen> {
     p.latitude=editLat;
     p.longitude=editLon;
     p.services = selected.toList();
-    p.prices = {for (final s in selected) s: prices[s]!.text.trim()};
+    p.prices = selectedPlaceFees(selected, prices);
     p.hours = hours.text.trim();
     p.reservation = reservation;
     final meters = double.tryParse(height.text.trim());
