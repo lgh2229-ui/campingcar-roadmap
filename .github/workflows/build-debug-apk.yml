@@ -195,10 +195,25 @@ jobs:
           name: campingcar-crash-log-collector-windows
           path: collect-crash-log.bat
           retention-days: 3
+      - name: Verify actual release APK version
+        id: apk_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version: //p' pubspec.yaml)
+          NAME=${VERSION%+*}
+          CODE=${VERSION##*+}
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          test -x "$AAPT"
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk > apk-version.txt
+          grep -F "versionCode='$CODE'" apk-version.txt
+          grep -F "versionName='$NAME'" apk-version.txt
+          echo "tag=$NAME-$CODE" >> "$GITHUB_OUTPUT"
+          echo "Verified APK $NAME ($CODE)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload release APK for device validation
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-1.9.86-180-release-apk
+          name: campingcar-roadmap-${{ steps.apk_version.outputs.tag }}-release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 3
       - name: Verify final APK signer
@@ -211,6 +226,6 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-1.9.86-180-debug-apk
+          name: campingcar-roadmap-${{ steps.apk_version.outputs.tag }}-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 3

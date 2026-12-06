@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../models/recreation_activities.dart';
 import 'facility_fee_picker.dart';
 import 'recreation_picker.dart';
 
@@ -67,15 +66,14 @@ class PlaceServiceFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final extra = {...existingServices, ...selected}.where((s) =>
-        !placePaidServices.contains(s) && !placeCheckOnlyServices.contains(s) &&
-        !recreationActivities.contains(s) && s != '캠핑장').toList();
-    final checkOnly = [...placeCheckOnlyServices, ...extra.where((s) => !prices.containsKey(s))];
+    // The same fixed visible taxonomy for every editor. Legacy stored tags
+    // must not turn into additional fee rows or facility checkboxes.
+    const checkOnly = placeCheckOnlyServices;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const SizedBox(height: 18),
       const Text('서비스 항목 및 금액', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
       const SizedBox(height: 6),
-      for (final service in [...placePaidServices, ...extra.where(prices.containsKey)])
+      for (final service in placePaidServices)
         Card(margin: const EdgeInsets.symmetric(vertical: 4), child: Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
           child: Row(children: [

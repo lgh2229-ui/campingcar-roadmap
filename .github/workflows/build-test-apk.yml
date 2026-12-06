@@ -30,6 +30,10 @@ on:
       - test/price_and_links_test.dart
       - lib/widgets/roadmap_naver_map.dart
       - lib/screens/home_screen.dart
+      - lib/screens/admin_screen.dart
+      - lib/widgets/place_service_fields.dart
+      - lib/widgets/facility_fee_picker.dart
+      - test/place_service_fields_test.dart
       - lib/screens/admin_revenue_screen.dart
       - lib/screens/npay_exchange_screen.dart
       - lib/screens/member_reward_screen.dart
@@ -182,11 +186,26 @@ jobs:
             --dart-define=NAVER_MAP_CLIENT_ID="$NAVER_MAP_CLIENT_ID"
       - name: Verify final merged release manifest excludes broad media permissions
         run: python tool/check_release_media_permissions.py
+      - name: Verify actual release APK version
+        id: apk_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version: //p' pubspec.yaml)
+          NAME=${VERSION%+*}
+          CODE=${VERSION##*+}
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          test -x "$AAPT"
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk > apk-version.txt
+          grep -F "versionCode='$CODE'" apk-version.txt
+          grep -F "versionName='$NAME'" apk-version.txt
+          echo "tag=$NAME-$CODE" >> "$GITHUB_OUTPUT"
+          echo "Verified APK $NAME ($CODE)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload installable APK
         id: upload_apk
         uses: actions/upload-artifact@v4
         with:
-          name: campingcar-roadmap-test-apk-1.9.86-180
+          name: campingcar-roadmap-test-apk-${{ steps.apk_version.outputs.tag }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
