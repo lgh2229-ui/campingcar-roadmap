@@ -1,1 +1,1 @@
-2026-12-01 KST: Owner requested AAB for v1.9.71 (165).
+2026-12-07 KST: Owner requested signed Play AAB for v1.9.91 (185), using tested APK source a367fff56027db58c753120a533009fb71c58ae4.
