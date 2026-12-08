@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/vehicle_toilet_type.dart';
 
 class VehicleMarketScreen extends StatefulWidget {
   const VehicleMarketScreen({super.key});
@@ -178,7 +179,7 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink),
               items: values.map((v) => DropdownMenuItem<String>(
                 value: v,
-                child: Text(v == 'none' ? '없음' : v == 'cassette' ? '카트리지' : v == 'black' ? '블랙' : v, overflow: TextOverflow.ellipsis),
+                child: Text(vehicleToiletLabels[v] ?? v, overflow: TextOverflow.ellipsis),
               )).toList(),
               onChanged: (next) {
                 if (next != null) onChanged(next);
@@ -322,7 +323,7 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
                 maxFresh = ff == '범위설정' ? int.tryParse(fr2.text) : null;
                 minGrey = gf == '범위설정' ? int.tryParse(gr1.text) : null;
                 maxGrey = gf == '범위설정' ? int.tryParse(gr2.text) : null;
-                minToilet = (tt == 'cassette' || tt == 'black')
+                minToilet = vehicleToiletHasCapacity(tt)
                     ? int.tryParse(tc.text)
                     : null;
               });
@@ -409,14 +410,14 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
                       ),
                       if (ff == '범위설정') range('청수 탱크 범위', fr1, fr2, 'L'),
                       if (gf == '범위설정') range('오수 탱크 범위', gr1, gr2, 'L'),
-                      if (tt == 'cassette' || tt == 'black')
+                      if (vehicleToiletHasCapacity(tt))
                         pair(
-                          select('화장실 타입', tt, const ['전체','none','cassette','black'],
+                          select('화장실 타입', tt, const ['전체', ...vehicleToiletTypes],
                               (v) => sheetSetState(() => tt = v)),
                           numeric('최소 화장실 용량', tc, 'L', hint: '최소'),
                         )
                       else
-                        select('화장실 타입', tt, const ['전체','none','cassette','black'],
+                        select('화장실 타입', tt, const ['전체', ...vehicleToiletTypes],
                             (v) => sheetSetState(() => tt = v)),
                       const SizedBox(height: 8),
                     ],
@@ -537,7 +538,7 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
     bool hasFresh = x?['fresh_water_l'] != null;
     bool hasGrey = x?['grey_water_l'] != null;
     bool shorePower = x?['shore_power'] == true;
-    String tt = '${x?['toilet_type'] ?? 'none'}';
+    String tt = normalizeVehicleToiletType(x?['toilet_type']);
     final photos = <XFile>[];
     final existingPhotos = List<String>.from(x?['image_urls'] ?? const []);
     String? sheetError;
@@ -932,18 +933,14 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
                               color: muted),
                           style: const TextStyle(fontSize: 14,
                               fontWeight: FontWeight.w600, color: ink),
-                          items: const [
-                            DropdownMenuItem(value: 'none', child: Text('없음')),
-                            DropdownMenuItem(value: 'cassette', child: Text('카트리지 화장실')),
-                            DropdownMenuItem(value: 'black', child: Text('블랙탱크 화장실')),
-                          ],
+                          items: vehicleToiletTypes.map((v) => DropdownMenuItem<String>(value: v, child: Text(vehicleToiletLabels[v]!))).toList(),
                           onChanged: (v) {
                             if (v != null) ss(() => tt = v);
                           },
                         ),
                       ),
                     ),
-                    if (tt != 'none') Padding(
+                    if (vehicleToiletHasCapacity(tt)) Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: field('화장실 용량', tc, hint: '용량 입력',
                           unit: 'L', number: true),
@@ -1133,7 +1130,7 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
         'fresh_water_l': hasFresh ? int.tryParse(fresh.text) : null,
         'grey_water_l': hasGrey ? int.tryParse(grey.text) : null,
         'toilet_type': tt,
-        'toilet_capacity_l': tt == 'none' ? null : int.tryParse(tc.text),
+        'toilet_capacity_l': vehicleToiletHasCapacity(tt) ? int.tryParse(tc.text) : null,
         'shore_power': shorePower,
         'image_urls': urls,
       };
@@ -1282,9 +1279,8 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
       return value == null ? '미장착 / 정보 없음' : value.toString() + unit;
     }
     String field(String key) => (x[key] ?? '').toString();
-    final bathroom = field('toilet_type') == 'cassette' ? '카트리지'
-        : field('toilet_type') == 'black' ? '블랙탱크' : '없음';
-    final bathCapacity = iv(x, 'toilet_capacity_l');
+    final bathroom = vehicleToiletLabels[field('toilet_type')] ?? '정보 없음';
+    final bathCapacity = vehicleToiletHasCapacity(field('toilet_type')) ? iv(x, 'toilet_capacity_l') : null;
     final description = field('description').trim();
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true,
@@ -1372,7 +1368,7 @@ class _VehicleMarketScreenState extends State<VehicleMarketScreen> {
               _detailFeature('청수 탱크', spec('fresh_water_l', 'L'), Icons.water_drop_outlined, iv(x,'fresh_water_l') != null),
               _detailFeature('오수 탱크', spec('grey_water_l', 'L'), Icons.water_outlined, iv(x,'grey_water_l') != null),
               _detailFeature('화장실', bathroom + (bathCapacity == null ? '' : ' · ' + bathCapacity.toString() + 'L'),
-                  Icons.wc_outlined, bathroom != '없음'),
+                  Icons.wc_outlined, vehicleToiletTypes.contains(field('toilet_type')) && field('toilet_type') != 'none'),
             ]),
             if (description.isNotEmpty) ...[
               _detailHeading(Icons.notes_outlined, '차량 설명 및 추가 옵션'),
