@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../services/ad_consent_service.dart';
+import 'ad_banner_slot.dart';
 
 /// Only the current, foreground route may own an ad. Let AdMob handle refresh;
 /// never implement a timer that generates artificial ad requests.
@@ -75,8 +76,16 @@ class _VisibleAdState extends State<_VisibleAd> {
       if (!await ConsentInformation.instance.canRequestAds() || !mounted) return;
       await (_sdk ??= MobileAds.instance.initialize());
       if (!mounted) return;
-      final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(widget.width);
-      if (!mounted || size == null) return;
+      // The map must never lose a large part of its viewport to an ad.
+      // Main tabs use the standard 320x50 banner. Detail routes may use
+      // an adaptive banner, but request a standard banner if it is too tall.
+      if (widget.width < AdSize.banner.width) return;
+      final adaptive = widget.footer
+          ? await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(widget.width)
+          : null;
+      if (!mounted) return;
+      final size = adaptive != null && adaptive.height > 0 && adaptive.height <= 100
+          && adaptive.width <= widget.width ? adaptive : AdSize.banner;
       final ad = BannerAd(
         adUnitId: 'ca-app-pub-4393751265116181/4592255152',
         size: size,
@@ -110,14 +119,11 @@ class _VisibleAdState extends State<_VisibleAd> {
   Widget build(BuildContext context) {
     final ad = _ad;
     if (!_loaded || ad == null) return const SizedBox.shrink();
-    final content = Center(child: SizedBox(
-      width: ad.size.width.toDouble(), height: ad.size.height.toDouble(),
+    return AdBannerSlot(
+      width: ad.size.width.toDouble(),
+      height: ad.size.height.toDouble(),
+      footer: widget.footer,
       child: AdWidget(ad: ad),
-    ));
-    if (!widget.footer) return content;
-    // Reserve real space, not a floating overlay near user controls.
-    return SafeArea(top: false, child: Padding(
-      padding: const EdgeInsets.fromLTRB(8, 12, 8, 8), child: content,
-    ));
+    );
   }
 }

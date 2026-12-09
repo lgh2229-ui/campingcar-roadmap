@@ -714,7 +714,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _mapPage() => Stack(children: [
+  Widget _mapPage() => Stack(fit: StackFit.expand, children: [
         AppConfig.naverMapEnabled
             ? RoadmapNaverMap(
                 key: _naverMapKey,

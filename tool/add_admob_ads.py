@@ -62,14 +62,15 @@ h = home.read_text(encoding='utf-8')
 if "../widgets/admob_banner.dart" not in h:
     h = h.replace("import '../repositories/auth_repository.dart';", "import '../repositories/auth_repository.dart';\nimport '../widgets/admob_banner.dart';")
 if 'const AdMobBanner()' not in h:
-    marker='      bottomNavigationBar:'
-    start=h.find(marker)
-    nav=h.find('NavigationBar(', start)
-    if start < 0 or nav < 0: raise SystemExit('bottom navigation marker not found')
-    insert=start+len(marker)
-    h=h[:insert]+' Column(mainAxisSize: MainAxisSize.min, children: [const AdMobBanner(), '+h[insert:]
-    close=h.find('\n      ),\n    );', nav)
-    if close < 0: raise SystemExit('navigation closing marker not found')
-    h=h[:close+len('\n      ),')]+']),'+h[close+len('\n      ),'):]
+    # Keep the bottom navigation bar at its intrinsic height. Give the map
+    # and other tab pages all remaining space in a bounded Expanded.
+    old = 'body: SafeArea(child: IndexedStack(index: tab, children: pages)),'
+    new = ('body: SafeArea(child: Column(children: [\n'
+           '        Expanded(child: IndexedStack(index: tab, sizing: StackFit.expand, children: pages)),\n'
+           '        const AdMobBanner(),\n'
+           '      ])),')
+    if h.count(old) != 1:
+        raise SystemExit('home ad placement anchor missing/nonunique')
+    h = h.replace(old, new, 1)
 home.write_text(h, encoding='utf-8')
 print('AdMob production banner configured')
